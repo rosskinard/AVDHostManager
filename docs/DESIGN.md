@@ -1,6 +1,6 @@
 # AVD Host Manager — Design
 
-Status: design agreed in a grilling session on 2026-12-08. Nothing is implemented yet.
+Status: design agreed in a grilling session on 2026-12-08. Slice 1 (read-only quick-tier dashboard) built.
 Decision numbers (Q1…Q37) refer to that session and are kept so later changes can cite them.
 
 ## 1. Purpose
@@ -30,7 +30,9 @@ Required modules: `Az.Accounts`, `Az.Resources`, `Az.Compute`, `Az.DesktopVirtua
 
 ## 3. Sign-in, discovery and permissions
 
-- **Sign-in (Q4):** interactive browser by default, device-code option. Tenant picker when the account
+- **Sign-in (Q4):** interactive browser by default, device-code option. Sign-in runs on a background
+  thread so the window stays responsive, so it uses the system browser rather than WAM by default
+  (`SignIn.UseWam` setting turns WAM on). Tenant picker when the account
   sees more than one tenant.
 - **Discovery:** Azure Resource Graph across all accessible subscriptions → host pools → session hosts →
   VMs. Fast at hundreds of VMs.
@@ -82,6 +84,14 @@ Remediations are listed least-disruptive first; "Fix recommended" runs the first
 | 11 | Pending reboot / WU failures / OS build behind | Registry flags, event log, build | Reboot (session rules apply) → trigger Intune sync |
 | 12 | Deallocated without Start VM on Connect | Power state + pool setting | Start VM, or enable Start VM on Connect on the pool |
 | 13 | VM provisioning / extension failures | VM instance view | Reapply → redeploy (last resort, warning) |
+| 14 | VM not found (session host points to a deleted VM) | VM missing from Resource Graph | Remove session host record |
+| 15 | VM stopped but not deallocated (still billed) | Power state `stopped` | Start VM (Start VM on Connect also works) |
+| 16 | Agent heartbeat old | `LastHeartBeat` older than threshold while `Available` | Restart agent services → restart VM |
+| 17 | Agent older than the rest of the pool (Info) | Version below the pool's most common version | Reinstall agent |
+
+Status-based rules only apply while the VM is running; a deallocated VM is expected to report
+`Shutdown`/`Unavailable`. Extension status is not in the quick tier (Resource Graph lacks it); it moves to
+the deep tier.
 
 Join type is detected per VM; the tool handles AD DS, hybrid and Entra ID joined hosts (Q6). Profiles
 are local — no FSLogix (Q7).

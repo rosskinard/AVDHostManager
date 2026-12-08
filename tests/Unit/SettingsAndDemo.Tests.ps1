@@ -1,0 +1,63 @@
+BeforeAll {
+    . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
+    Import-Module $ModulePath -Force
+}
+
+Describe 'Settings' {
+    BeforeEach {
+        $env:AHM_SETTINGS_PATH = Join-Path $TestDrive "settings-$([guid]::NewGuid()).json"
+    }
+    AfterAll { Remove-Item Env:AHM_SETTINGS_PATH -ErrorAction SilentlyContinue }
+
+    It 'returns defaults when there is no settings file' {
+        $settings = Get-AhmSettings
+        $settings.Thresholds.DiskWarnPercent | Should -Be 15
+        $settings.AutoRefreshMinutes | Should -Be 5
+    }
+
+    It 'saves and reloads, keeping defaults for keys the file does not have' {
+        $settings = Get-AhmSettings
+        $settings.Thresholds.DiskWarnPercent = 25
+        $settings.LastHostPoolId = 'pool-1'
+        Save-AhmSettings -Settings $settings
+        $saved = Get-Content $env:AHM_SETTINGS_PATH -Raw | ConvertFrom-Json -AsHashtable
+        $saved.Thresholds.Remove('DiskWarnGB')
+        $saved | ConvertTo-Json -Depth 10 | Set-Content $env:AHM_SETTINGS_PATH
+
+        $reloaded = Get-AhmSettings
+        $reloaded.Thresholds.DiskWarnPercent | Should -Be 25
+        $reloaded.Thresholds.DiskWarnGB | Should -Be 20
+        $reloaded.LastHostPoolId | Should -Be 'pool-1'
+    }
+
+    It 'falls back to defaults with a warning when the file is corrupt' {
+        Set-Content -Path $env:AHM_SETTINGS_PATH -Value '{ not json'
+        $settings = Get-AhmSettings -WarningVariable warnings -WarningAction SilentlyContinue
+        $settings.AutoRefreshMinutes | Should -Be 5
+        $warnings | Should -Not -BeNullOrEmpty
+    }
+}
+
+Describe 'New-AhmDemoSnapshot' {
+    BeforeAll { $script:Demo = New-AhmDemoSnapshot }
+
+    It 'contains critical, warning and OK hosts' {
+        $states = $script:Demo.Rows.State | Sort-Object -Unique
+        $states | Should -Contain 'Critical'
+        $states | Should -Contain 'Warning'
+        $states | Should -Contain 'QuickOK'
+    }
+
+    It 'shows every health state the quick tier can report' {
+        $ids = $script:Demo.Rows.Findings.Id | Sort-Object -Unique
+        $catalogue = InModuleScope AVDHostManager { $script:AhmStateCatalogue.Keys }
+        foreach ($id in $catalogue) {
+            if ($id -eq 'HeartbeatStale') { continue }  # needs a real clock gap; covered by unit tests
+            $ids | Should -Contain $id -Because "the demo should show $id"
+        }
+    }
+
+    It 'uses only example domains' {
+        $script:Demo.Rows.AssignedUser | Where-Object { $_ } | ForEach-Object { $_ | Should -Match '@contoso\.example$' }
+    }
+}

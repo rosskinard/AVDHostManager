@@ -1,0 +1,33 @@
+@{
+    RootModule           = 'AVDHostManager.psm1'
+    ModuleVersion        = '0.1.0'
+    GUID                 = '6f3b7d2e-8a41-4c55-9b0e-2d7c1f4a9e63'
+    Author               = 'AVD Host Manager contributors'
+    Description          = 'Health checks and remediation for personal (single-session, persistent) Azure Virtual Desktop host pools.'
+    PowerShellVersion    = '7.4'
+    CompatiblePSEditions = @('Core')
+    FunctionsToExport    = @(
+        'Show-AhmMainWindow'
+        'New-AhmMainWindow'
+        'Connect-AhmAzure'
+        'Get-AhmTenant'
+        'Set-AhmTenant'
+        'Get-AhmSubscription'
+        'Get-AhmHostPool'
+        'Get-AhmPoolSnapshot'
+        'Get-AhmQuickFinding'
+        'New-AhmHostRows'
+        'Get-AhmSettings'
+        'Save-AhmSettings'
+        'New-AhmDemoSnapshot'
+        'Get-AhmDemoHostPool'
+    )
+    CmdletsToExport      = @()
+    VariablesToExport    = @()
+    AliasesToExport      = @()
+    PrivateData          = @{
+        PSData = @{
+            Tags = @('AVD', 'AzureVirtualDesktop', 'WVD', 'Azure', 'WPF')
+        }
+    }
+}

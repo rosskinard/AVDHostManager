@@ -1,0 +1,88 @@
+function Get-AhmSettingsPath {
+    [CmdletBinding()]
+    param()
+    if ($env:AHM_SETTINGS_PATH) { return $env:AHM_SETTINGS_PATH }
+    $base = if ($env:APPDATA) { $env:APPDATA } else { [Environment]::GetFolderPath('ApplicationData') }
+    Join-Path $base 'AVDHostManager/settings.json'
+}
+
+function Get-AhmDefaultSettings {
+    [CmdletBinding()]
+    param()
+    @{
+        Thresholds          = @{
+            DiskWarnPercent       = 15
+            DiskWarnGB            = 20
+            DiskCriticalPercent   = 10
+            DiskCriticalGB        = 10
+            UpgradingStuckMinutes = 120
+            HeartbeatStaleMinutes = 30
+        }
+        Concurrency         = @{
+            DeepScan = 20
+        }
+        AutoRefreshEnabled  = $true
+        AutoRefreshMinutes  = 5
+        ShowPooledHostPools = $false
+        ForceWaitMinutes    = 10
+        UserMessage         = @{
+            Title = 'IT maintenance on your desktop'
+            Body  = 'IT needs to restart your virtual desktop in {0} minutes. Please save your work and sign out.'
+        }
+        SignIn              = @{
+            UseDeviceCode = $false
+            # WAM sign-in needs a window handle on the calling thread. Sign-in runs on a background
+            # thread so the window stays responsive, so the system browser is the default.
+            UseWam        = $false
+        }
+        LastTenantId        = $null
+        LastHostPoolId      = $null
+    }
+}
+
+function Merge-AhmHashtable {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [hashtable] $Base,
+        [Parameter(Mandatory)] [hashtable] $Override
+    )
+    $result = @{}
+    foreach ($key in $Base.Keys) { $result[$key] = $Base[$key] }
+    foreach ($key in $Override.Keys) {
+        if ($result[$key] -is [hashtable] -and $Override[$key] -is [hashtable]) {
+            $result[$key] = Merge-AhmHashtable -Base $result[$key] -Override $Override[$key]
+        }
+        else {
+            $result[$key] = $Override[$key]
+        }
+    }
+    $result
+}
+
+function Get-AhmSettings {
+    [CmdletBinding()]
+    param()
+    $defaults = Get-AhmDefaultSettings
+    $path = Get-AhmSettingsPath
+    if (-not (Test-Path -LiteralPath $path)) { return $defaults }
+    try {
+        $stored = Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+        if ($stored -isnot [hashtable]) { return $defaults }
+        Merge-AhmHashtable -Base $defaults -Override $stored
+    }
+    catch {
+        Write-Warning "Settings file '$path' could not be read, so defaults are used: $($_.Exception.Message)"
+        $defaults
+    }
+}
+
+function Save-AhmSettings {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [hashtable] $Settings
+    )
+    $path = Get-AhmSettingsPath
+    $folder = Split-Path -Parent $path
+    if (-not (Test-Path -LiteralPath $folder)) { $null = New-Item -ItemType Directory -Path $folder -Force }
+    $Settings | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $path -Encoding utf8
+}

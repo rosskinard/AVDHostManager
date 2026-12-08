@@ -1,0 +1,209 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AVD Host Manager" Height="820" Width="1440" MinHeight="520" MinWidth="980"
+        WindowStartupLocation="CenterScreen" Background="#F4F5F7"
+        FontFamily="Segoe UI" FontSize="13">
+  <Window.Resources>
+    <Style x:Key="StateBadge" TargetType="Border">
+      <Setter Property="CornerRadius" Value="3"/>
+      <Setter Property="Padding" Value="7,1"/>
+      <Setter Property="Background" Value="#E5E7EB"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding State}" Value="Critical"><Setter Property="Background" Value="#F8D3D7"/></DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Warning"><Setter Property="Background" Value="#FCEBB6"/></DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="QuickOK"><Setter Property="Background" Value="#D3ECDD"/></DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Ready"><Setter Property="Background" Value="#B5DEC5"/></DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="SeverityBadge" TargetType="Border">
+      <Setter Property="CornerRadius" Value="3"/>
+      <Setter Property="Padding" Value="6,0"/>
+      <Setter Property="Background" Value="#E5E7EB"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Severity}" Value="Critical"><Setter Property="Background" Value="#F8D3D7"/></DataTrigger>
+        <DataTrigger Binding="{Binding Severity}" Value="Warning"><Setter Property="Background" Value="#FCEBB6"/></DataTrigger>
+        <DataTrigger Binding="{Binding Severity}" Value="Info"><Setter Property="Background" Value="#DCE7F7"/></DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="SectionHeader" TargetType="TextBlock">
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="0,14,0,6"/>
+      <Setter Property="Foreground" Value="#111827"/>
+    </Style>
+    <Style x:Key="HeaderButton" TargetType="Button">
+      <Setter Property="Padding" Value="12,4"/>
+      <Setter Property="Margin" Value="6,0,0,0"/>
+    </Style>
+  </Window.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+
+    <!-- Header -->
+    <Border Grid.Row="0" Background="#1F2A44" Padding="14,9">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock x:Name="AccountText" Foreground="#D0D6E2" VerticalAlignment="Center" Margin="0,0,12,0" Text="Not signed in"/>
+          <CheckBox x:Name="DeviceCodeCheck" Content="Use device code" Foreground="#D0D6E2" VerticalAlignment="Center" Margin="0,0,6,0"/>
+          <Button x:Name="SignInButton" Content="Sign in" Style="{StaticResource HeaderButton}"/>
+          <Button x:Name="TenantButton" Content="Switch tenant" Style="{StaticResource HeaderButton}" IsEnabled="False"/>
+        </StackPanel>
+        <TextBlock Text="AVD Host Manager" Foreground="White" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      </DockPanel>
+    </Border>
+
+    <!-- Toolbar -->
+    <Border Grid.Row="1" Background="White" BorderBrush="#DDE1E6" BorderThickness="0,0,0,1" Padding="14,8">
+      <WrapPanel VerticalAlignment="Center">
+        <TextBlock Text="Host pool" VerticalAlignment="Center" Margin="0,0,6,0"/>
+        <ComboBox x:Name="HostPoolCombo" Width="360" DisplayMemberPath="Display" IsEnabled="False" VerticalContentAlignment="Center"/>
+        <CheckBox x:Name="ShowPooledCheck" Content="Show pooled host pools" VerticalAlignment="Center" Margin="12,0,0,0"/>
+        <Button x:Name="RefreshButton" Content="Refresh" Padding="12,3" Margin="16,0,0,0" IsEnabled="False"/>
+        <CheckBox x:Name="AutoRefreshCheck" Content="Auto-refresh" VerticalAlignment="Center" Margin="8,0,0,0"/>
+        <TextBlock Text="Search" VerticalAlignment="Center" Margin="18,0,6,0"/>
+        <TextBox x:Name="SearchBox" Width="200" Height="24" VerticalContentAlignment="Center" ToolTip="Filter by VM name, user or issue"/>
+        <TextBlock Text="Show" VerticalAlignment="Center" Margin="18,0,6,0"/>
+        <ComboBox x:Name="StateFilterCombo" Width="120" SelectedIndex="0" VerticalContentAlignment="Center">
+          <ComboBoxItem Content="All hosts"/>
+          <ComboBoxItem Content="Not ready"/>
+          <ComboBoxItem Content="Critical"/>
+          <ComboBoxItem Content="Warning"/>
+          <ComboBoxItem Content="OK"/>
+        </ComboBox>
+      </WrapPanel>
+    </Border>
+
+    <!-- Summary -->
+    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="14,10,14,0">
+      <TextBlock x:Name="TotalText" FontWeight="SemiBold" Margin="0,0,18,0"/>
+      <Border Background="#F8D3D7" CornerRadius="3" Padding="7,1" Margin="0,0,8,0"><TextBlock x:Name="CriticalText"/></Border>
+      <Border Background="#FCEBB6" CornerRadius="3" Padding="7,1" Margin="0,0,8,0"><TextBlock x:Name="WarningText"/></Border>
+      <Border Background="#D3ECDD" CornerRadius="3" Padding="7,1" Margin="0,0,18,0"><TextBlock x:Name="OkText"/></Border>
+      <TextBlock x:Name="SnapshotText" Foreground="#6B7280" VerticalAlignment="Center"/>
+    </StackPanel>
+
+    <!-- Grid and details -->
+    <Grid Grid.Row="3" Margin="14,10,14,10">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="8"/>
+        <ColumnDefinition Width="400" MinWidth="300"/>
+      </Grid.ColumnDefinitions>
+
+      <DataGrid x:Name="HostGrid" Grid.Column="0" AutoGenerateColumns="False" IsReadOnly="True"
+                SelectionMode="Extended" SelectionUnit="FullRow" HeadersVisibility="Column"
+                GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EEF0F3"
+                Background="White" BorderBrush="#DDE1E6" RowHeight="28"
+                CanUserAddRows="False" CanUserDeleteRows="False" EnableRowVirtualization="True">
+        <DataGrid.Columns>
+          <DataGridTemplateColumn Header="State" SortMemberPath="StateRank" Width="104">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <Border Style="{StaticResource StateBadge}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="4,0,0,0">
+                  <TextBlock Text="{Binding StateLabel}" FontSize="12"/>
+                </Border>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTextColumn Header="VM" Binding="{Binding VmName}" Width="120"/>
+          <DataGridTextColumn Header="Issues" Binding="{Binding IssueSummary}" Width="*" MinWidth="240"/>
+          <DataGridTextColumn Header="Assigned user" Binding="{Binding AssignedUser}" Width="190"/>
+          <DataGridTextColumn Header="AVD status" Binding="{Binding Status}" Width="130"/>
+          <DataGridTextColumn Header="Power" Binding="{Binding PowerState}" Width="90"/>
+          <DataGridTextColumn Header="Sessions" Binding="{Binding SessionSummary}" Width="110"/>
+          <DataGridTextColumn Header="Drain" Binding="{Binding Drain}" Width="52"/>
+          <DataGridTextColumn Header="Agent" Binding="{Binding AgentVersion}" Width="110"/>
+        </DataGrid.Columns>
+      </DataGrid>
+
+      <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent"/>
+
+      <Border Grid.Column="2" Background="White" BorderBrush="#DDE1E6" BorderThickness="1">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="16,14">
+            <TextBlock x:Name="DetailEmptyText" Text="Select a session host to see its details." Foreground="#6B7280"/>
+            <StackPanel x:Name="DetailContent" Visibility="Collapsed">
+              <TextBlock Text="{Binding VmName}" FontSize="19" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding HostName}" Foreground="#6B7280"/>
+
+              <ItemsControl ItemsSource="{Binding DetailFields}" Margin="0,10,0,0">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid Margin="0,1">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="*"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Label}" Foreground="#6B7280"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <TextBlock Text="Issues" Style="{StaticResource SectionHeader}"/>
+              <TextBlock Text="{Binding NoIssueText}" Foreground="#4B5563" TextWrapping="Wrap"/>
+              <ItemsControl ItemsSource="{Binding Findings}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="4" Padding="10,8" Margin="0,0,0,8">
+                      <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                          <Border Style="{StaticResource SeverityBadge}" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Severity}" FontSize="11"/>
+                          </Border>
+                          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Margin="0,5,0,7" Foreground="#374151"/>
+                        <ItemsControl ItemsSource="{Binding Remediations}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <Button Content="{Binding Name}" Padding="8,2" Margin="0,0,6,4" IsEnabled="False"
+                                      ToolTipService.ShowOnDisabled="True"
+                                      ToolTip="Remediation actions arrive in the next build."/>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <TextBlock Text="Sessions" Style="{StaticResource SectionHeader}"/>
+              <ItemsControl ItemsSource="{Binding Sessions}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate><TextBlock Text="{Binding Display}" TextWrapping="Wrap" Margin="0,1"/></DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <TextBlock Text="AVD health checks" Style="{StaticResource SectionHeader}"/>
+              <ItemsControl ItemsSource="{Binding HealthChecks}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate><TextBlock Text="{Binding Display}" TextWrapping="Wrap" Margin="0,1" Foreground="#374151"/></DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+
+    <!-- Status bar -->
+    <Border Grid.Row="4" Background="White" BorderBrush="#DDE1E6" BorderThickness="0,1,0,0" Padding="14,5">
+      <DockPanel>
+        <ProgressBar x:Name="BusyBar" DockPanel.Dock="Right" Width="130" Height="10" IsIndeterminate="True" Visibility="Collapsed"/>
+        <TextBlock x:Name="StatusText" Text="Sign in to load your host pools." TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

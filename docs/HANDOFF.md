@@ -13,8 +13,26 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
-- 2026-12-08 — Design agreed (`docs/DESIGN.md`). **No code yet.** Next: scaffold the module and launcher,
-  then sign-in + discovery + quick-tier health grid as the first testable slice.
+- 2026-12-08 — Mac — **Slice 1 built: read-only quick-tier dashboard.** Launcher, sign-in (browser or
+  device code) with tenant picker, host pool discovery through Resource Graph, quick-tier health rules,
+  WPF grid with filter/search/detail pane, auto-refresh, per-operator settings, demo mode. No remediation
+  yet: the fix buttons are shown but disabled. 52 mocked Pester tests and the WPF smoke test pass in a
+  local Windows 11 VM (PowerShell 7.6, Az.DesktopVirtualization 6.0.0, Pester 6.3).
+  **Next on the work laptop — first live test, all read-only (production allowed):**
+  1. `./Start-AVDHostManager.ps1 -Demo` — the window opens with sample data (no sign-in).
+  2. `./tests/Invoke-Tests.ps1` — unit tests + smoke test pass on the laptop too.
+  3. `./Start-AVDHostManager.ps1` — sign in, pick the tenant, confirm both host pools are listed and the
+     grid fills for each. Try device-code sign-in as well.
+  4. Compare the grid with the Azure portal for a few hosts you know are stuck: does each get the right
+     state and issue? Record any status value or health-check name the rules did not expect.
+  5. Note how long a refresh of the ~300-host production pool takes.
+  6. Check whether browser sign-in works with your Conditional Access policies. If they need WAM
+     (Windows sign-in broker), set `SignIn.UseWam` to `true` in `%APPDATA%\AVDHostManager\settings.json` and report
+     whether sign-in still works from the background thread.
+  Known assumptions to confirm: Az.DesktopVirtualization 6.x property names (checked offline in the VM,
+  not against live data); `LastHeartBeat` may be empty on current agents (the heartbeat rule then never
+  fires); Resource Graph power state can lag the portal by a few minutes.
+- 2026-12-08 — Design agreed (`docs/DESIGN.md`).
 
 <!-- Append newest entries at the top of this list:
 - YYYY-MM-DD — <who: Mac | Work laptop> — what changed, what was tested, what is broken, what is next. -->

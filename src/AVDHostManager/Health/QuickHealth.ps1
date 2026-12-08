@@ -1,0 +1,225 @@
+function Get-AhmQuickFinding {
+    <#
+    .SYNOPSIS
+    Quick-tier health rules for one session host (control-plane data only). Returns findings.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] $SessionHost,
+        [object[]] $Sessions = @(),
+        $Vm,
+        [Parameter(Mandatory)] $HostPool,
+        [Parameter(Mandatory)] [hashtable] $Settings,
+        [version] $PoolAgentVersion,
+        [switch] $VmDataUnavailable,
+        [datetime] $Now = [datetime]::UtcNow
+    )
+    $findings = [System.Collections.Generic.List[object]]::new()
+    $add = {
+        param([string]$Id, [string]$Detail)
+        $existing = $null
+        foreach ($f in $findings) { if ($f.Id -eq $Id) { $existing = $f; break } }
+        if (-not $existing) { $findings.Add((New-AhmFinding -Id $Id -Detail $Detail)); return }
+        if ($Detail -and -not ([string]$existing.Detail).Contains($Detail)) { $existing.Detail = "$($existing.Detail) $Detail".Trim() }
+    }
+    $thresholds = $Settings.Thresholds
+    $sessions = @($Sessions | Where-Object { $null -ne $_ })
+
+    # --- VM power and provisioning ------------------------------------------------------------
+    $power = if ($Vm) { [string]$Vm.PowerState } else { $null }
+    $vmKnown = -not $VmDataUnavailable
+    $vmRunning = (-not $vmKnown) -or $power -eq 'running'
+    $vmOff = $vmKnown -and $power -in 'deallocated', 'stopped'
+    $offMessage = 'The VM is off and the host pool does not have Start VM on Connect turned on, so the user cannot connect.'
+
+    if ($vmKnown -and -not $Vm) {
+        & $add 'VmNotFound' "The session host points to a VM that was not found ($($SessionHost.ResourceId)). It may have been deleted."
+    }
+    elseif ($Vm) {
+        if ($Vm.ProvisioningState -eq 'Failed') { & $add 'VmProvisioningFailed' 'Azure reports the VM provisioning state as Failed.' }
+        if ($power -eq 'stopped') { & $add 'VmStoppedNotDeallocated' 'The VM is stopped but not deallocated, so its compute is still billed.' }
+        if ($vmOff -and -not $HostPool.StartVMOnConnect) { & $add 'NoStartOnConnect' $offMessage }
+    }
+
+    # --- AVD status and health checks (only meaningful while the VM is running) -----------------
+    if ($vmRunning -and ($Vm -or -not $vmKnown)) {
+        $status = [string]$SessionHost.Status
+        switch ($status) {
+            'Available' { }
+            'Upgrading' {
+                $since = $SessionHost.StatusTimestamp
+                if ($since -and ($Now - $since).TotalMinutes -gt $thresholds.UpgradingStuckMinutes) {
+                    & $add 'AgentUpgradeStuck' "The agent has been updating since $($since.ToString('u'))."
+                }
+            }
+            'UpgradeFailed' {
+                $message = if ($SessionHost.UpdateErrorMessage) { "The last agent update failed: $($SessionHost.UpdateErrorMessage)" } else { 'The last agent update failed.' }
+                & $add 'AgentUpgradeFailed' $message
+            }
+            'SxSStackListenerNotReady' { & $add 'SxSListenerNotReady' 'AVD reports the SxS stack listener is not ready.' }
+            { $_ -in 'NotJoinedToDomain', 'DomainTrustRelationshipLost' } { & $add 'DomainJoin' "AVD reports $status." }
+            { $_ -in 'Unavailable', 'NoHeartbeat', 'Shutdown', 'Disconnected', 'Unknown', '' } {
+                $shown = if ($status) { $status } else { 'no status' }
+                & $add 'HeartbeatLost' "The VM is running but AVD reports $shown."
+            }
+            'NeedsAssistance' { & $add 'NeedsAssistance' 'AVD reports NeedsAssistance; see the failed health checks.' }
+            default { & $add 'NeedsAssistance' "AVD reports an unexpected status: $status." }
+        }
+
+        $heartbeat = $SessionHost.LastHeartBeat
+        if ($status -eq 'Available' -and $heartbeat -and ($Now - $heartbeat).TotalMinutes -gt $thresholds.HeartbeatStaleMinutes) {
+            & $add 'HeartbeatStale' "The last agent heartbeat was at $($heartbeat.ToString('u'))."
+        }
+
+        foreach ($check in @($SessionHost.HealthChecks)) {
+            if (-not $check -or $check.Result -ne 'HealthCheckFailed') { continue }
+            $detail = if ($check.Message) { "$($check.Name) failed: $($check.Message)" } else { "$($check.Name) failed." }
+            switch ($check.Name) {
+                'SxSStackListenerCheck' { & $add 'SxSListenerNotReady' $detail }
+                { $_ -in 'DomainJoinedCheck', 'DomainTrustCheck', 'DomainReachable' } { & $add 'DomainJoin' $detail }
+                default { & $add 'HealthCheckFailed' $detail }
+            }
+        }
+
+        $version = $null
+        if ($PoolAgentVersion -and [version]::TryParse([string]$SessionHost.AgentVersion, [ref]$version) -and $version -lt $PoolAgentVersion) {
+            & $add 'AgentVersionBehind' "Agent $version; most hosts in this pool run $PoolAgentVersion."
+        }
+    }
+
+    # --- Sessions and assignment ------------------------------------------------------------------
+    if ($sessions.Count -gt 1) {
+        $list = ($sessions | ForEach-Object { "$($_.User) ($($_.State))" }) -join ', '
+        & $add 'MultipleSessions' "$($sessions.Count) sessions on a single-session host: $list."
+    }
+    if ($sessions.Count -gt 0 -and $vmOff) {
+        & $add 'StuckSession' "AVD still lists $($sessions.Count) session(s), but the VM is $power."
+    }
+    $assigned = [string]$SessionHost.AssignedUser
+    if ($assigned) {
+        foreach ($session in $sessions) {
+            if ($session.User -and $session.User -ne $assigned) {
+                & $add 'ForeignSession' "Session for $($session.User) ($($session.State)); the assigned user is $assigned."
+            }
+        }
+    }
+    else {
+        & $add 'Unassigned' 'No user is assigned to this personal desktop.'
+    }
+    if ($SessionHost.AllowNewSession -eq $false) {
+        & $add 'DrainMode' 'New sessions are turned off (drain mode), so the assigned user cannot sign in.'
+    }
+
+    $findings.ToArray()
+}
+
+function Get-AhmPoolAgentVersion {
+    <#
+    .SYNOPSIS
+    The agent version most hosts in the pool run (highest wins a tie).
+    #>
+    [CmdletBinding()]
+    param([object[]] $SessionHosts = @())
+    $versions = foreach ($sh in $SessionHosts) {
+        $v = $null
+        if ([version]::TryParse([string]$sh.AgentVersion, [ref]$v)) { $v }
+    }
+    if (-not $versions) { return $null }
+    $versions | Group-Object { $_.ToString() } |
+        Sort-Object @{ Expression = 'Count'; Descending = $true }, @{ Expression = { [version]$_.Name }; Descending = $true } |
+        Select-Object -First 1 | ForEach-Object { [version]$_.Name }
+}
+
+function New-AhmHostRows {
+    <#
+    .SYNOPSIS
+    Joins session hosts, sessions and VMs and applies the quick-tier rules. One row per session host.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] $HostPool,
+        [object[]] $SessionHosts = @(),
+        [object[]] $Sessions = @(),
+        [object[]] $Vms = @(),
+        [Parameter(Mandatory)] [hashtable] $Settings,
+        [switch] $VmDataUnavailable,
+        [datetime] $Now = [datetime]::UtcNow
+    )
+    $vmById = @{}
+    foreach ($vm in $Vms) { if ($vm.Id) { $vmById[$vm.Id.ToLowerInvariant()] = $vm } }
+    $sessionsByHost = @{}
+    foreach ($session in $Sessions) {
+        if (-not $session.HostName) { continue }
+        $key = $session.HostName.ToLowerInvariant()
+        if (-not $sessionsByHost.ContainsKey($key)) { $sessionsByHost[$key] = [System.Collections.Generic.List[object]]::new() }
+        $sessionsByHost[$key].Add($session)
+    }
+    $poolVersion = Get-AhmPoolAgentVersion -SessionHosts $SessionHosts
+
+    $rows = foreach ($sh in $SessionHosts) {
+        $vm = if ($sh.ResourceId) { $vmById[$sh.ResourceId.ToLowerInvariant()] } else { $null }
+        $hostKey = ([string]$sh.HostName).ToLowerInvariant()
+        $hostSessions = if ($sessionsByHost.ContainsKey($hostKey)) { $sessionsByHost[$hostKey].ToArray() } else { @() }
+        $findingParams = @{
+            SessionHost       = $sh
+            Sessions          = $hostSessions
+            Vm                = $vm
+            HostPool          = $HostPool
+            Settings          = $Settings
+            PoolAgentVersion  = $poolVersion
+            VmDataUnavailable = $VmDataUnavailable
+            Now               = $Now
+        }
+        $findings = @(Get-AhmQuickFinding @findingParams)
+        $state = Get-AhmOverallState -Findings $findings
+        $power = if ($vm) { $vm.PowerState } elseif ($VmDataUnavailable) { '?' } else { 'missing' }
+        $sessionSummary = switch ($hostSessions.Count) {
+            0 { '' }
+            1 { $hostSessions[0].State }
+            default { "$($hostSessions.Count): " + (($hostSessions | ForEach-Object State) -join ', ') }
+        }
+        $resourceGroup = if ($sh.ResourceId) { ($sh.ResourceId -split '/')[4] } else { '' }
+        [pscustomobject]@{
+            State           = $state
+            StateLabel      = $script:AhmStateLabel[$state]
+            StateRank       = $script:AhmStateRank[$state]
+            VmName          = $sh.VmName
+            HostName        = $sh.HostName
+            HostPoolName    = $HostPool.Name
+            AssignedUser    = $sh.AssignedUser
+            Status          = $sh.Status
+            PowerState      = $power
+            VmSize          = if ($vm) { $vm.VmSize } else { '' }
+            SessionCount    = $hostSessions.Count
+            SessionSummary  = $sessionSummary
+            SessionUsers    = ($hostSessions | ForEach-Object User | Sort-Object -Unique) -join ', '
+            AllowNewSession = $sh.AllowNewSession
+            Drain           = if ($sh.AllowNewSession) { '' } else { 'On' }
+            AgentVersion    = $sh.AgentVersion
+            LastHeartBeat   = $sh.LastHeartBeat
+            StatusTimestamp = $sh.StatusTimestamp
+            UpdateState     = $sh.UpdateState
+            IssueSummary    = ($findings | Sort-Object { $script:AhmStateRank[$_.Severity] } | ForEach-Object Title) -join '; '
+            NoIssueText     = if ($findings.Count) { '' } else { 'The quick check found no issues. Deep checks (disk, updates, logons) come in a later build.' }
+            Findings        = $findings
+            Sessions        = $hostSessions
+            HealthChecks    = @($sh.HealthChecks)
+            ResourceGroup   = $resourceGroup
+            VmResourceId    = $sh.ResourceId
+            SessionHostId   = $sh.Id
+            DeepCheckedAt   = $null
+            DetailFields    = @(
+                [pscustomobject]@{ Label = 'Assigned user'; Value = if ($sh.AssignedUser) { $sh.AssignedUser } else { '(none)' } }
+                [pscustomobject]@{ Label = 'AVD status'; Value = $sh.Status }
+                [pscustomobject]@{ Label = 'Status since'; Value = if ($sh.StatusTimestamp) { $sh.StatusTimestamp.ToLocalTime().ToString('g') } else { '' } }
+                [pscustomobject]@{ Label = 'Power state'; Value = $power }
+                [pscustomobject]@{ Label = 'VM size'; Value = if ($vm) { $vm.VmSize } else { '' } }
+                [pscustomobject]@{ Label = 'Agent'; Value = $sh.AgentVersion }
+                [pscustomobject]@{ Label = 'Last heartbeat'; Value = if ($sh.LastHeartBeat) { $sh.LastHeartBeat.ToLocalTime().ToString('g') } else { '' } }
+                [pscustomobject]@{ Label = 'New sessions'; Value = if ($sh.AllowNewSession) { 'Allowed' } else { 'Off (drain mode)' } }
+                [pscustomobject]@{ Label = 'Resource group'; Value = $resourceGroup }
+            )
+        }
+    }
+    $rows | Sort-Object StateRank, VmName
+}
