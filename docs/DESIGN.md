@@ -2,8 +2,9 @@
 
 Status: design agreed in a grilling session on 2026-12-08. Slice 1 (read-only quick-tier dashboard) and
 slice 2 (remediation engine, 15 remediations, batches with waves, audit log, permission probe, credential
-providers Prompt/KeyVault/SecretManagement) built; neither tested against real Azure yet. Not built: deep
-tier (Run Command health checks, disk cleanup), Intune state, user lookup, reports, agent update window.
+providers Prompt/KeyVault/SecretManagement) built, and slice 3 (deep tier: Run Command health
+checks, deep-check cache, "Ready" state, disk cleanup, on-VM Intune sync). None tested against real
+Azure yet. Not built: Intune state through Graph, user lookup, reports, agent update window, Log Analytics.
 Decision numbers (Q1…Q37) refer to that session and are kept so later changes can cite them.
 
 ## 1. Purpose
@@ -91,6 +92,14 @@ Remediations are listed least-disruptive first; "Fix recommended" runs the first
 | 15 | VM stopped but not deallocated (still billed) | Power state `stopped` | Start VM (Start VM on Connect also works) |
 | 16 | Agent heartbeat old | `LastHeartBeat` older than threshold while `Available` | Restart agent services → restart VM |
 | 17 | Agent older than the rest of the pool (Info) | Version below the pool's most common version | Reinstall agent |
+
+Deep-tier rows (slice 3) add: VM agent not ready, extension failed, disk low/critical, restart
+pending, updates failing (failed in the last 30 days and not installed since), Windows build behind the
+pool's most common build (Info), Intune not enrolled (Info) / extension stopped, agent services down,
+agent not registered, agent installer errors (7 days), deep check failed. Stuck sessions (row 6) compare
+AVD session ids with `quser` ids, only within 15 minutes of the check. Deep checks never start a VM.
+Disk cleanup skips temp items touched in the last 2 days, and empties a Recycle Bin only when its SID
+matches the assigned user (Entra identity cache or account name).
 
 Status-based rules only apply while the VM is running; a deallocated VM is expected to report
 `Shutdown`/`Unavailable`. Extension status is not in the quick tier (Resource Graph lacks it); it moves to

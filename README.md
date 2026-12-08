@@ -29,7 +29,10 @@ The launcher offers to install the Az modules it needs for your user account.
   sessions, drain, assignment) with dry run, session safety, batches in waves, audit log and
   permission-aware buttons. Not yet tested against real Azure.
 
-Deep (Run Command) health checks, disk cleanup, user lookup and reports come next.
+- Slice 3: deep health checks through a read-only Run Command (disk, restart, updates, Intune,
+  agent, SxS, logons, join), a "Ready" state, cached results, disk cleanup and Intune sync fixes.
+
+User lookup ("resource not available"), reports and the agent update window come next.
 
 - Design: [docs/DESIGN.md](docs/DESIGN.md)
 - Testing on the work laptop: [docs/HANDOFF.md](docs/HANDOFF.md)

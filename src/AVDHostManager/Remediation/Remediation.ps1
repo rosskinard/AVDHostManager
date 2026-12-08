@@ -360,6 +360,25 @@ $script:AhmRemediationHandlers = @{
         Assert-AhmScriptResult $ctx $script:AhmLastScriptResult
     }
 
+    CleanDisk              = {
+        param($ctx)
+        $script:AhmLastScriptResult = $null
+        Add-AhmStep $ctx 'Clean up C: (temp files, update cache, component store, old logs, the assigned user''s Recycle Bin)' {
+            $script:AhmLastScriptResult = Invoke-AhmRunCommand -VmResourceId $ctx.VmResourceId -ScriptName 'Clear-DiskSpace' `
+                -Parameters @{ AssignedUser = [string]$ctx.Row.AssignedUser } -TimeoutSeconds 3600
+        }
+        Assert-AhmScriptResult $ctx $script:AhmLastScriptResult
+    }
+
+    SyncIntune             = {
+        param($ctx)
+        $script:AhmLastScriptResult = $null
+        Add-AhmStep $ctx 'Start an Intune sync on the VM' {
+            $script:AhmLastScriptResult = Invoke-AhmRunCommand -VmResourceId $ctx.VmResourceId -ScriptName 'Sync-Intune'
+        }
+        Assert-AhmScriptResult $ctx $script:AhmLastScriptResult
+    }
+
     ReinstallAgent         = {
         param($ctx)
         Invoke-AhmAgentInstall -Context $ctx

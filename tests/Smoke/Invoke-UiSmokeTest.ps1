@@ -80,10 +80,27 @@ Assert ($progress.Done -eq 6) "Progress counted $($progress.Done) of 6."
 Assert (@(Get-AhmAuditEntry -Last 50).Count -eq 6) 'Each parallel dry run should write one audit entry.'
 Remove-Item $env:AHM_AUDIT_PATH -Recurse -Force -ErrorAction SilentlyContinue
 
+# Deep checks: demo rows carry deep results, some hosts are Ready, and a demo deep check updates rows in place.
+Assert (@($rows | Where-Object State -eq 'Ready').Count -gt 0) 'Expected some demo hosts to be Ready after their deep check.'
+Assert ($ui.DeepCheckButton.IsEnabled) 'Deep check button should be enabled once rows are loaded.'
+Assert ($ui.OkText.Text -match '\d+ ready') "OK badge should count ready hosts, shows '$($ui.OkText.Text)'."
+$diskRow = $rows | Where-Object { $_.Findings.Id -contains 'DiskCritical' } | Select-Object -First 1
+Assert ($null -ne $diskRow) 'Expected a demo host with a critical disk.'
+$unchecked = @($rows | Where-Object { $_.State -eq 'QuickOK' -and $_.PowerState -eq 'running' -and -not $_.Deep })
+Assert ($unchecked.Count -gt 0) 'Expected running demo hosts without a deep check.'
+& $module { param($Targets) Start-AhmDeepScan -Rows $Targets } $unchecked
+$window.UpdateLayout()
+Assert (-not ($unchecked | Where-Object State -ne 'Ready')) "Demo deep check should make clean hosts Ready; states: $(($unchecked.State | Sort-Object -Unique) -join ', ')."
+Assert ($ui.HostGrid.Items.Count -eq $rows.Count) 'Rows were lost while applying deep results.'
+$ui.HostGrid.SelectedItem = $diskRow
+$window.UpdateLayout()
+Assert (@($ui.DetailContent.DataContext.DeepFields).Count -gt 5) 'Detail pane should list the deep check fields.'
+
 if ($ScreenshotPath) {
     $window.Left = 0; $window.Top = 0
     $window.UpdateLayout()
-    $ui.HostGrid.SelectedItem = $provisioning
+    $ui.HostGrid.SelectedItem = $diskRow
+    $ui.HostGrid.ScrollIntoView($diskRow)
     $window.UpdateLayout()
     $width = [int]$window.ActualWidth; $height = [int]$window.ActualHeight
     $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new($width, $height, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)

@@ -19,6 +19,21 @@ $script:AhmStateCatalogue = @{
     Unassigned              = @{ Severity = 'Warning'; Title = 'No user assigned'; Remediations = @('AssignUser') }
     NeedsAssistance         = @{ Severity = 'Warning'; Title = 'AVD reports the host needs assistance'; Remediations = @('RestartAgentServices', 'RestartVm') }
     HealthCheckFailed       = @{ Severity = 'Warning'; Title = 'AVD health check failed'; Remediations = @('RestartAgentServices', 'RestartVm') }
+
+    # Deep tier (Run Command on the VM, plus the VM's instance view). See Health/DeepHealth.ps1.
+    DeepCheckFailed         = @{ Severity = 'Warning'; Title = 'Deep check could not run'; Remediations = @('RestartVm') }
+    VmAgentNotReady         = @{ Severity = 'Critical'; Title = 'Azure VM agent not ready'; Remediations = @('RestartVm', 'ReapplyVm') }
+    ExtensionFailed         = @{ Severity = 'Warning'; Title = 'VM extension failed'; Remediations = @('ReapplyVm') }
+    DiskCritical            = @{ Severity = 'Critical'; Title = 'C: almost full'; Remediations = @('CleanDisk') }
+    DiskLow                 = @{ Severity = 'Warning'; Title = 'C: low on space'; Remediations = @('CleanDisk') }
+    PendingReboot           = @{ Severity = 'Warning'; Title = 'Restart pending'; Remediations = @('RestartVm') }
+    UpdatesFailing          = @{ Severity = 'Warning'; Title = 'Windows updates failing'; Remediations = @('SyncIntune', 'RestartVm') }
+    OsBuildBehind           = @{ Severity = 'Info'; Title = 'Windows build older than the rest of the pool'; Remediations = @('SyncIntune', 'RestartVm') }
+    IntuneNotEnrolled       = @{ Severity = 'Info'; Title = 'Not enrolled in Intune'; Remediations = @() }
+    IntuneAgentStopped      = @{ Severity = 'Warning'; Title = 'Intune Management Extension not running'; Remediations = @('SyncIntune') }
+    AgentServiceDown        = @{ Severity = 'Critical'; Title = 'AVD agent service not running'; Remediations = @('RestartAgentServices', 'ReinstallAgent') }
+    AgentNotRegistered      = @{ Severity = 'Critical'; Title = 'AVD agent not registered'; Remediations = @('ReinstallAgent', 'ReRegisterHost') }
+    AgentInstallErrors      = @{ Severity = 'Warning'; Title = 'Agent installer errors on the VM'; Remediations = @('ReinstallAgent') }
 }
 
 $script:AhmStateRank = @{ Critical = 0; Warning = 1; QuickOK = 2; Ready = 3 }
@@ -51,10 +66,15 @@ function New-AhmFinding {
 
 function Get-AhmOverallState {
     [CmdletBinding()]
-    param([object[]] $Findings = @())
+    param(
+        [object[]] $Findings = @(),
+        # A recent deep check ran on this host. Only then can it be "Ready" (DESIGN.md §4.2).
+        [switch] $DeepChecked
+    )
     $severities = @($Findings | ForEach-Object Severity)
     if ($severities -contains 'Critical') { return 'Critical' }
     if ($severities -contains 'Warning') { return 'Warning' }
-    # Deep checks are not built yet, so no host can be fully "Ready".
+    # Info findings (an older agent or Windows build) do not stop a host from being ready.
+    if ($DeepChecked) { return 'Ready' }
     'QuickOK'
 }

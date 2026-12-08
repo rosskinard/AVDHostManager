@@ -96,7 +96,14 @@ function Invoke-AhmArm {
     )
     $params = @{ Method = $Method; Path = $Path; ErrorAction = 'Stop' }
     if ($null -ne $Body) { $params.Payload = $Body | ConvertTo-Json -Depth 20 -Compress }
-    $response = Invoke-AzRestMethod @params
+    # Throttled (429): wait as Azure asks (or back off) and try again, up to 5 times.
+    for ($attempt = 1; ; $attempt++) {
+        $response = Invoke-AzRestMethod @params
+        if ([int]$response.StatusCode -ne 429 -or $attempt -ge 6) { break }
+        $retryAfter = Get-AhmHeaderValue $response 'Retry-After'
+        $delay = if ($retryAfter -as [int]) { [math]::Min([int]$retryAfter, 120) } else { [math]::Min(5 * [math]::Pow(2, $attempt - 1), 60) }
+        Start-Sleep -Seconds $delay
+    }
     $code = [int]$response.StatusCode
     if ($code -ge 400) { throw (Get-AhmArmErrorMessage $response) }
     if ($Wait -and $code -in 201, 202) { $response = Wait-AhmArmOperation -Response $response -TimeoutSeconds $TimeoutSeconds }

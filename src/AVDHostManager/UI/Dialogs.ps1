@@ -259,3 +259,59 @@ function Show-AhmResultsWindow {
     $window.Show()
     $window
 }
+
+function Get-AhmDeepScanScope {
+    <#
+    .SYNOPSIS
+    The choices for a deep check: selected hosts, hosts with issues, or every host. Only running VMs can
+    be checked, so each choice counts those.
+    #>
+    param([object[]] $AllRows = @(), [object[]] $SelectedRows = @())
+    $running = { param($rows) @($rows | Where-Object PowerState -eq 'running') }
+    @(
+        [pscustomobject]@{ Key = 'Selected'; Rows = & $running $SelectedRows; Total = @($SelectedRows).Count; Label = 'The selected hosts' }
+        [pscustomobject]@{ Key = 'Issues'; Rows = & $running @($AllRows | Where-Object State -in 'Critical', 'Warning'); Total = @($AllRows | Where-Object State -in 'Critical', 'Warning').Count; Label = 'Hosts with issues' }
+        [pscustomobject]@{ Key = 'All'; Rows = & $running $AllRows; Total = @($AllRows).Count; Label = 'Every host in the pool' }
+    ) | ForEach-Object {
+        $_ | Add-Member -NotePropertyName Display -NotePropertyValue "$($_.Label): $($_.Rows.Count) running of $($_.Total)" -PassThru
+    }
+}
+
+function Show-AhmDeepScanPicker {
+    <#
+    .SYNOPSIS
+    Asks which hosts to deep-check. Returns the rows to check, or $null.
+    #>
+    param([object[]] $AllRows = @(), [object[]] $SelectedRows = @(), [hashtable] $Settings, $Owner)
+    $scopes = @(Get-AhmDeepScanScope -AllRows $AllRows -SelectedRows $SelectedRows)
+    $concurrency = if ($Settings.Concurrency.DeepScan) { $Settings.Concurrency.DeepScan } else { 20 }
+    $xaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Deep check" Width="560" Height="340" WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI" FontSize="13" ResizeMode="NoResize">
+  <DockPanel Margin="14">
+    <TextBlock x:Name="IntroText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,10"/>
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+      <Button x:Name="RunButton" Content="Run deep check" IsDefault="True" Padding="14,4" Margin="0,0,8,0"/>
+      <Button Content="Cancel" IsCancel="True" Padding="14,4"/>
+    </StackPanel>
+    <ListBox x:Name="ScopeList" DisplayMemberPath="Display"/>
+  </DockPanel>
+</Window>
+'@
+    $dialog = New-AhmDialog -Xaml $xaml -Owner $Owner
+    $dialog.FindName('IntroText').Text = "Runs a read-only script on each VM through Run Command: disk space, pending restart, Windows Update and Intune state, agent services and installer errors, the SxS listener, logons and the domain join. Nothing is changed. Each VM takes about a minute; $concurrency run at a time. VMs that are off are skipped, not started."
+    $list = $dialog.FindName('ScopeList')
+    $list.ItemsSource = $scopes
+    $list.SelectedIndex = if ($scopes[0].Rows.Count) { 0 } elseif ($scopes[1].Rows.Count) { 1 } else { 2 }
+    $accept = {
+        $w = [System.Windows.Window]::GetWindow($this)
+        $choice = $w.FindName('ScopeList').SelectedItem
+        if ($choice -and $choice.Rows.Count) { $w.DialogResult = $true }
+    }
+    $dialog.FindName('RunButton').Add_Click($accept)
+    $list.Add_MouseDoubleClick($accept)
+    if (-not $dialog.ShowDialog()) { return $null }
+    @($list.SelectedItem.Rows)
+}

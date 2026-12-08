@@ -171,7 +171,6 @@ function New-AhmHostRows {
             Now               = $Now
         }
         $findings = @(Get-AhmQuickFinding @findingParams)
-        $state = Get-AhmOverallState -Findings $findings
         $power = if ($vm) { $vm.PowerState } elseif ($VmDataUnavailable) { '?' } else { 'missing' }
         $sessionSummary = switch ($hostSessions.Count) {
             0 { '' }
@@ -179,10 +178,10 @@ function New-AhmHostRows {
             default { "$($hostSessions.Count): " + (($hostSessions | ForEach-Object State) -join ', ') }
         }
         $resourceGroup = if ($sh.ResourceId) { ($sh.ResourceId -split '/')[4] } else { '' }
-        [pscustomobject]@{
-            State           = $state
-            StateLabel      = $script:AhmStateLabel[$state]
-            StateRank       = $script:AhmStateRank[$state]
+        $row = [pscustomobject]@{
+            State           = $null
+            StateLabel      = $null
+            StateRank       = $null
             VmName          = $sh.VmName
             HostName        = $sh.HostName
             HostPoolName    = $HostPool.Name
@@ -199,15 +198,22 @@ function New-AhmHostRows {
             LastHeartBeat   = $sh.LastHeartBeat
             StatusTimestamp = $sh.StatusTimestamp
             UpdateState     = $sh.UpdateState
-            IssueSummary    = ($findings | Sort-Object { $script:AhmStateRank[$_.Severity] } | ForEach-Object Title) -join '; '
-            NoIssueText     = if ($findings.Count) { '' } else { 'The quick check found no issues. Deep checks (disk, updates, logons) come in a later build.' }
+            IssueSummary    = ''
+            NoIssueText     = ''
+            QuickFindings   = $findings
             Findings        = $findings
             Sessions        = $hostSessions
             HealthChecks    = @($sh.HealthChecks)
             ResourceGroup   = $resourceGroup
             VmResourceId    = $sh.ResourceId
             SessionHostId   = $sh.Id
+            Deep            = $null
             DeepCheckedAt   = $null
+            DeepFresh       = $false
+            DeepAge         = ''
+            DeepCheckText   = 'Not run yet. Use "Deep check…" to look inside the VM (disk, updates, agent, logons, join).'
+            DiskText        = ''
+            DeepFields      = @()
             DetailFields    = @(
                 [pscustomobject]@{ Label = 'Assigned user'; Value = if ($sh.AssignedUser) { $sh.AssignedUser } else { '(none)' } }
                 [pscustomobject]@{ Label = 'AVD status'; Value = $sh.Status }
@@ -220,6 +226,28 @@ function New-AhmHostRows {
                 [pscustomobject]@{ Label = 'Resource group'; Value = $resourceGroup }
             )
         }
+        Update-AhmRowState -Row $row
+        $row
     }
     $rows | Sort-Object StateRank, VmName
+}
+
+function Update-AhmRowState {
+    <#
+    .SYNOPSIS
+    Recomputes a row's state, badge and issue text from its findings and whether a fresh deep check ran.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] $Row)
+    $findings = @($Row.Findings)
+    $state = Get-AhmOverallState -Findings $findings -DeepChecked:([bool]$Row.DeepFresh)
+    $Row.State = $state
+    $Row.StateLabel = $script:AhmStateLabel[$state]
+    $Row.StateRank = $script:AhmStateRank[$state]
+    $severityRank = @{ Critical = 0; Warning = 1; Info = 2 }
+    $Row.IssueSummary = ($findings | Sort-Object { $severityRank[$_.Severity] } | ForEach-Object Title) -join '; '
+    $Row.NoIssueText = if ($findings.Count) { '' }
+    elseif ($state -eq 'Ready') { 'Ready: the quick check and the deep check found no issues.' }
+    elseif ($Row.Deep) { 'The quick check found no issues. The last deep check is too old to call this host ready; run it again.' }
+    else { 'The quick check found no issues. Run a deep check to confirm the host is ready.' }
 }

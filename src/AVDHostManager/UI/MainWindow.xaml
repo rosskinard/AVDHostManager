@@ -82,6 +82,8 @@
     <!-- Summary -->
     <DockPanel Grid.Row="2" Margin="14,10,14,0" LastChildFill="False">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button x:Name="DeepCheckButton" Content="Deep check…" Padding="12,3" Margin="0,0,8,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                ToolTip="Look inside the VMs with a read-only Run Command: disk, restart, updates, Intune, agent, SxS, logons, join"/>
         <Button x:Name="FixButton" Content="Fix selected…" Padding="12,3" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
                 ToolTip="Choose a fix for the selected hosts. Ctrl+click or Shift+click to select several."/>
         <Button x:Name="AuditButton" Content="Audit log" Padding="12,3" Margin="8,0,0,0" ToolTip="Open the folder with the audit log of every action"/>
@@ -123,8 +125,10 @@
           <DataGridTextColumn Header="Assigned user" Binding="{Binding AssignedUser}" Width="190"/>
           <DataGridTextColumn Header="AVD status" Binding="{Binding Status}" Width="130"/>
           <DataGridTextColumn Header="Power" Binding="{Binding PowerState}" Width="90"/>
-          <DataGridTextColumn Header="Sessions" Binding="{Binding SessionSummary}" Width="110"/>
+          <DataGridTextColumn Header="Sessions" Binding="{Binding SessionSummary}" Width="100"/>
           <DataGridTextColumn Header="Drain" Binding="{Binding Drain}" Width="52"/>
+          <DataGridTextColumn Header="C: free" Binding="{Binding DiskText}" Width="86"/>
+          <DataGridTextColumn Header="Deep check" Binding="{Binding DeepAge}" Width="90"/>
           <DataGridTextColumn Header="Agent" Binding="{Binding AgentVersion}" Width="110"/>
         </DataGrid.Columns>
       </DataGrid>
@@ -181,6 +185,23 @@
                         </ItemsControl>
                       </StackPanel>
                     </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <TextBlock Text="Deep check" Style="{StaticResource SectionHeader}"/>
+              <TextBlock Text="{Binding DeepCheckText}" Foreground="#4B5563" TextWrapping="Wrap" Margin="0,0,0,4"/>
+              <ItemsControl ItemsSource="{Binding DeepFields}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid Margin="0,1">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="*"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Label}" Foreground="#6B7280"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/>
+                    </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>

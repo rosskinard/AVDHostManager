@@ -236,11 +236,21 @@ function Get-AhmPoolSnapshot {
         $errors.Add("VM power states could not be read, so power checks were skipped: $($_.Exception.Message)")
     }
 
-    $rows = New-AhmHostRows -HostPool $HostPool -SessionHosts $hosts -Sessions $sessions -Vms $vms -Settings $Settings -VmDataUnavailable:(-not $vmDataAvailable)
+    $rows = @(New-AhmHostRows -HostPool $HostPool -SessionHosts $hosts -Sessions $sessions -Vms $vms -Settings $Settings -VmDataUnavailable:(-not $vmDataAvailable))
+
+    # Earlier deep check results for this pool (cached on this computer).
+    $deep = @{}
+    try { $deep = Read-AhmDeepCache -HostPool $HostPool } catch { $errors.Add("Cached deep check results could not be read: $($_.Exception.Message)") }
+    if ($deep.Count) {
+        Add-AhmDeepResult -Rows $rows -DeepResults $deep -Settings $Settings
+        $rows = @($rows | Sort-Object StateRank, VmName)
+    }
     [pscustomobject]@{
-        HostPool = $HostPool
-        Rows     = @($rows)
-        TakenAt  = [datetime]::UtcNow
-        Errors   = $errors.ToArray()
+        HostPool    = $HostPool
+        Rows        = $rows
+        TakenAt     = [datetime]::UtcNow
+        Errors      = $errors.ToArray()
+        DeepResults = $deep
+        Access      = $null
     }
 }

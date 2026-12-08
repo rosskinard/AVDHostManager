@@ -13,6 +13,40 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-08 — Mac — **Slice 3 built: deep health checks.** "Deep check…" runs a read-only script
+  (`RemoteScripts/Get-DeepHealth.ps1`) on the selected hosts, the hosts with issues, or every running host,
+  20 at a time (`Concurrency.DeepScan`). It reads the VM's instance view first (Azure VM agent status,
+  failed extensions) and skips VMs that are off (it never starts them). New findings: disk low/critical
+  (thresholds §4.4), restart pending, Windows updates failing (update history, last 30 days), Windows
+  build behind the pool, not Intune-enrolled / Intune extension stopped, agent services down, agent not
+  registered, agent installer (MSI) errors, SxS listener not listening (`qwinsta`), join broken
+  (`dsregcmd`, `Test-ComputerSecureChannel`), stuck sessions (AVD session id with no matching `quser`
+  logon, only judged within 15 minutes of the check), VM agent not ready, extension failed. A host is
+  **Ready** only after a clean deep check younger than `DeepScan.StaleHours` (24); Info findings don't
+  block it. Results are cached per pool in `%LOCALAPPDATA%\AVDHostManager\cache\deep-*.json` (company
+  data: never copy it into the repo) and merged on every refresh; grid has "C: free" and "Deep check"
+  columns, detail pane a "Deep check" section. Two new fixes: **Clean up disk** (`Clear-DiskSpace.ps1`:
+  temp files untouched 2+ days, update download cache, DISM StartComponentCleanup, CBS/agent logs > 30
+  days, the assigned user's Recycle Bin only if its SID can be matched to the user) and **Start Intune
+  sync** (`Sync-Intune.ps1`: PushLaunch tasks + restart IME). After a real fix run, fixed hosts that had
+  a deep result are re-checked. Azure 429s are retried with back-off. 132 mocked tests + smoke test pass;
+  `Get-DeepHealth.ps1` was also run for real under Windows PowerShell 5.1 in the Windows 11 VM (not as
+  SYSTEM, not on an AVD host) and its output stays under the 4 KB Run Command limit.
+  **Next on the work laptop:**
+  1. `./tests/Invoke-Tests.ps1` passes.
+  2. **Deep check, production allowed (read-only):** select 3–5 hosts you know well, "Deep check…" →
+     selected. Compare every field in the detail pane with the VM (disk, restart pending, last update,
+     join, logons). Report anything wrong or empty, and the `Not read` line if one appears.
+  3. Check that session ids match: on a host with a known disconnected session, the AVD session id must
+     equal the `quser` id (`Logons on VM` field). If they don't match, stuck-session detection is wrong:
+     report it, don't fix by guessing.
+  4. Time a deep check of the whole test pool, then of ~30 production hosts; note any 429/409 errors and
+     whether the Run Command output was cut (that would show as "did not report a result").
+  5. Look for false alarms across production: `ExtensionFailed` from old provisioning extensions,
+     `IntuneNotEnrolled` (is MDM enrollment visible to SYSTEM on your images?), `AgentInstallErrors`.
+     Report which ones are noise; thresholds and rules are design questions, so propose changes back.
+  6. **Clean up disk and Start Intune sync — test pool only, one host, approved in chat first:** dry run,
+     then real; confirm free space went up and the user's files are untouched.
 - 2026-12-08 — Mac — **Slice 2 built: remediations, batches, audit, permissions.** The fix buttons in
   the detail pane now work, and "Fix selected…" runs one remediation (or each host's recommended fix)
   on many hosts. 15 remediations: restart agent services, restart / start / reapply / redeploy VM,

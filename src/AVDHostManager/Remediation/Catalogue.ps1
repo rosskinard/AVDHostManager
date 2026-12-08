@@ -88,6 +88,16 @@ $script:AhmRemediationCatalogue = [ordered]@{
         Description = 'Moves the VM to a new Azure host and restarts it. Temporary-disk data is lost. Last resort.'
         PoolActions = @(); VmActions = @('Microsoft.Compute/virtualMachines/redeploy/action', 'Microsoft.Compute/virtualMachines/read')
     }
+    CleanDisk              = @{
+        Name = 'Clean up disk'; Kind = 'RunCommand'; Disruptive = $false
+        Description = 'Frees space on C: safely: old Windows and SYSTEM temp files, the Windows Update download cache, DISM component cleanup, CBS and agent logs older than 30 days, and the assigned user''s Recycle Bin. User files are never touched.'
+        PoolActions = @(); VmActions = $script:AhmRunCommandActions
+    }
+    SyncIntune             = @{
+        Name = 'Start Intune sync'; Kind = 'RunCommand'; Disruptive = $false
+        Description = 'Starts an Intune check-in on the VM (like Sync in Access work or school) and restarts the Intune Management Extension, so pending updates and policies are fetched.'
+        PoolActions = @(); VmActions = $script:AhmRunCommandActions
+    }
     RemoveSessionHost      = @{
         Name = 'Remove session host record'; Kind = 'Control'; Disruptive = $false
         Description = 'Removes the session host from the host pool. The VM itself is not touched.'

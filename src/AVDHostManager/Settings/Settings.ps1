@@ -21,6 +21,11 @@ function Get-AhmDefaultSettings {
         Concurrency         = @{
             DeepScan = 20
         }
+        DeepScan            = @{
+            # A deep result older than this still shows its findings, but no longer makes a host "Ready".
+            StaleHours     = 24
+            TimeoutSeconds = 600
+        }
         AutoRefreshEnabled  = $true
         AutoRefreshMinutes  = 5
         ShowPooledHostPools = $false
