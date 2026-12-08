@@ -28,7 +28,6 @@ The launcher offers to install the Az modules it needs for your user account.
 - Slice 2: remediations (agent restart/reinstall/re-register, VM power actions, SxS, domain join,
   sessions, drain, assignment) with dry run, session safety, batches in waves, audit log and
   permission-aware buttons. Not yet tested against real Azure.
-
 - Slice 3: deep health checks through a read-only Run Command (disk, restart, updates, Intune,
   agent, SxS, logons, join), a "Ready" state, cached results, disk cleanup and Intune sync fixes.
 
