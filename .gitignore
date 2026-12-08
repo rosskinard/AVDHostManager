@@ -3,3 +3,6 @@
 /out/
 /logs/
 .vscode/
+
+# Company-specific test settings stay on the work laptop
+local.settings.json

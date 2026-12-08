@@ -1,0 +1,182 @@
+# AVD Host Manager — Design
+
+Status: design agreed in a grilling session on 2026-12-08. Nothing is implemented yet.
+Decision numbers (Q1…Q37) refer to that session and are kept so later changes can cite them.
+
+## 1. Purpose
+
+A PowerShell GUI tool for operators who manage **personal (single-session, persistent) Azure Virtual
+Desktop host pools**, where each VM is permanently assigned to one user. It finds every session host
+that is not truly ready for its user, explains why, and offers remediation — per VM or in batches —
+without opening an RDP session to the VM (Run Command and the AVD / Azure control plane only).
+
+Target environment at time of design: 2 host pools — production (~300 VMs) and an image-test pool
+(<10 VMs). The tool must not hard-code any tenant, subscription, pool or user: anyone with access to an
+AVD environment can sign in and use it.
+
+## 2. Platform and packaging
+
+| Decision | Choice |
+|---|---|
+| Runtime (Q1) | **PowerShell 7.4+ only.** Launcher checks for PS 7 and required modules and offers a CurrentUser install. |
+| GUI (Q2) | **WPF**, XAML loaded at runtime. Main view = sortable/filterable grid of session hosts + detail/remediation pane. |
+| Distribution (Q27) | Module folder + `Start-AVDHostManager.ps1`, shipped as a zip; Authenticode-signed if a code-signing cert is available, otherwise README covers `Unblock-File` / execution policy. |
+| Repo (Q34) | Private GitHub repo `AVDHostManager`; `main` = releases, `dev` = work in progress. |
+
+Required modules: `Az.Accounts`, `Az.Resources`, `Az.Compute`, `Az.DesktopVirtualization`,
+`Az.ResourceGraph`, `Az.OperationalInsights`, `Az.KeyVault`. Optional: `Microsoft.Graph.Authentication`
++ `Microsoft.Graph.DeviceManagement` (Intune), `Microsoft.PowerShell.SecretManagement`. Tests: `Pester` 5.
+
+## 3. Sign-in, discovery and permissions
+
+- **Sign-in (Q4):** interactive browser by default, device-code option. Tenant picker when the account
+  sees more than one tenant.
+- **Discovery:** Azure Resource Graph across all accessible subscriptions → host pools → session hosts →
+  VMs. Fast at hundreds of VMs.
+- **Host pool scope (Q5):** personal pools only by default; a "show pooled pools" toggle lists pooled
+  pools read-only.
+- **Permissions (Q3):** at sign-in, read the operator's effective permissions per subscription / host
+  pool. Actions the operator cannot perform are greyed out with a tooltip naming the missing permission
+  (e.g. `Microsoft.Compute/virtualMachines/runCommand/action`,
+  `Microsoft.DesktopVirtualization/hostpools/sessionhosts/write`). Read-only users still get the dashboard.
+
+## 4. Health model
+
+### 4.1 Two tiers (Q19)
+
+- **Quick tier — all VMs, seconds, control plane only:** AVD session host status and health-check
+  results, agent version, last heartbeat, `AllowNewSession` (drain), assigned user, user sessions and
+  their states, VM power state, VM provisioning/extension status, host pool settings.
+- **Deep tier — Run Command, minutes:** disk space, pending reboot, Windows Update / Intune state, agent
+  services and event-log errors, SxS listener (`qwinsta`), `quser` logons, join state (`dsregcmd /status`,
+  `Test-ComputerSecureChannel`). Runs on selected VMs, on VMs the quick tier flags, or as a "scan all"
+  job. Concurrency default 20–25, configurable. Results cached locally with a timestamp; staleness shown.
+- **Refresh (Q11):** on open / Refresh button, plus auto-refresh of the quick tier while the GUI is open.
+  Every check is a standalone function so an unattended (scheduled / runbook) mode can be added later.
+- **Log Analytics (Q12):** if the host pool's diagnostic settings point at a workspace, query `WVDErrors`
+  / `WVDConnections` for real connection-failure reasons. Otherwise fall back to on-VM checks.
+
+### 4.2 "Ready" definition
+
+A VM is **Ready** only if all hold: running, or deallocated with Start VM on Connect enabled; status
+`Available`; all AVD health checks pass; `AllowNewSession = true`; exactly one assigned user; at most one
+session and it belongs to the assigned user; deep checks clean (or not yet run → shown as "quick-OK").
+
+### 4.3 State catalogue and remediation (Q21)
+
+Remediations are listed least-disruptive first; "Fix recommended" runs the first applicable one.
+
+| # | State | Detection | Remediation ladder |
+|---|---|---|---|
+| 1 | Health unknown / NoHeartbeat / Unavailable | Status, last heartbeat | Restart RDAgent + BootLoader services → restart VM → reinstall agent |
+| 2 | UpgradeFailed / stuck Upgrading | Status, agent version vs pool, MSI failures in event log | Reinstall agent in place → remove & re-register (manual) |
+| 3 | SxSStackListenerNotReady | Health check, `qwinsta` | Reinstall SxS stack → restart VM |
+| 4 | NotJoinedToDomain / DomainTrustRelationshipLost | Health check, `dsregcmd /status`, secure channel test | AD DS: repair secure channel (needs credential, §6). Entra ID: reinstall AADLoginForWindows extension + rejoin. Hybrid: both + trigger device sync |
+| 5 | Multiple sessions on a single-session host | >1 session record | List with user/state; log off / remove extras |
+| 6 | Stuck session (AVD record with no matching logon on VM) | AVD sessions vs `quser` | Remove AVD session record → logoff on VM → restart agent |
+| 7 | Session from a non-assigned user | Session UPN vs assigned UPN | Log off with warning; flagged in audit log |
+| 8 | Drain mode left on | `AllowNewSession = false` | Re-enable new sessions |
+| 9 | No assigned user / assignment problem | Empty `AssignedUser`, user not in app group | Assign / reassign user, check app group |
+| 10 | Low disk | Deep tier, C: free space | Safe cleanup (§4.4) |
+| 11 | Pending reboot / WU failures / OS build behind | Registry flags, event log, build | Reboot (session rules apply) → trigger Intune sync |
+| 12 | Deallocated without Start VM on Connect | Power state + pool setting | Start VM, or enable Start VM on Connect on the pool |
+| 13 | VM provisioning / extension failures | VM instance view | Reapply → redeploy (last resort, warning) |
+
+Join type is detected per VM; the tool handles AD DS, hybrid and Entra ID joined hosts (Q6). Profiles
+are local — no FSLogix (Q7).
+
+### 4.4 Disk thresholds (Q24)
+
+Warning < 15 % or < 20 GB free; critical < 10 % or < 10 GB. Cleanup touches only: Windows and SYSTEM
+temp, `SoftwareDistribution\Download`, DISM component cleanup, CBS and agent logs > 30 days, the
+assigned user's Recycle Bin. **Never** user data. Disk expansion is deferred.
+
+### 4.5 Disconnected sessions (Q25)
+
+A disconnected session is "stuck" only when it does not match the VM (row 6). Age is shown but is never
+by itself a fault — logging off can lose unsaved work on a personal desktop.
+
+## 5. Remediation rules
+
+- **Session safety (Q9):** never restart / log off / re-register a VM with an **active** session unless
+  the operator ticks *force*; a forced action first sends `Send-AzWvdUserSessionMessage` and waits
+  (default 10 min). Disconnected and stuck sessions may be cleaned in batches without force.
+- **Power state (Q10):** deallocated VMs in a batch are started, remediated, and returned to the power
+  state they started in.
+- **Agent reinstall (Q17, Q18):** installers come from Microsoft's current download links (VMs need
+  outbound access to them). Level 1 = reinstall in place with a fresh registration token (assignment
+  kept). Level 2 = remove & re-register, a separate manual action that saves and restores the user
+  assignment and is audited. Never automatic escalation.
+- **Agent update window (Q26):** host pool screen shows the scheduled agent update setting and lets an
+  operator change it.
+- **Batches and waves (Q20):** app installs and agent version changes go out in waves — test pool →
+  ~10 % of production → rest — stopping when failures exceed a threshold, with operator approval between
+  waves. Single-VM health fixes run directly.
+- **Dry run:** every batch supports `-WhatIf` / a GUI dry run that lists exactly what would happen.
+- **Run Command:** use managed Run Command (`Set-AzVMRunCommand`) where protected parameters are needed
+  (credentials); action Run Command (`Invoke-AzVMRunCommand`) otherwise. One run at a time per VM;
+  honour subscription throttling with retry/back-off.
+
+## 6. Credentials (Q22, Q28, Q29)
+
+Pluggable credential providers, chosen per purpose (first purpose: AD DS secure-channel repair):
+
+1. **Prompt** (default fallback).
+2. **Azure Key Vault** — vault + secret names.
+3. **PowerShell SecretManagement** — any registered vault.
+4. **BeyondTrust Password Safe** — **deferred to a later version** (auth method and tenancy unknown).
+
+A credential is fetched once per batch, never written to disk or logs, and passed to the VM only as a
+protected Run Command parameter.
+
+## 7. Patching (Q8, Q15, Q16)
+
+- **Windows updates:** owned by Intune. The tool reports patch state from the VM (deep tier) and, when the
+  operator has Graph access (`DeviceManagementManagedDevices.Read.All`, `…PrivilegedOperations.All`),
+  reads Intune status and triggers device Sync.
+- **AVD stack (RDAgent, BootLoader, SxS):** in scope — detection and reinstall per §4.3 / §5.
+- **Third-party app installs:** deferred to a later version (planned: JSON package catalog, MSI/EXE in
+  storage, per-batch SAS).
+
+## 8. User lookup (Q23, Q30)
+
+One search box accepts a **full name, email/UPN or VM name**. Full names are resolved through Entra ID
+(`Get-AzADUser`); multiple matches → picker with name, email, department; if directory read is blocked,
+the tool says so and falls back to UPN / VM name. The result walks the "resource not available" causes:
+no host assigned, host in drain, host unavailable, deallocated without Start VM on Connect, user not in
+app group, user assigned in both pools — plus matching Log Analytics connection errors.
+
+## 9. Audit, settings, reports
+
+- **Audit (Q13):** every action writes a structured local log (operator, VM, action, parameters, result,
+  Run Command output). Optional shared sink (storage table / share) later.
+- **Settings (Q31):** per operator only — `%APPDATA%\AVDHostManager\settings.json` (thresholds,
+  concurrency, credential providers, waves, user-message text, layout, last pool).
+- **Reports (Q32):** export the current filtered grid to CSV and to a self-contained HTML report (pool
+  summary, counts by state, problem VMs, recent remediations).
+
+## 10. Proposed source layout
+
+```
+Start-AVDHostManager.ps1          launcher: PS7 + module checks, then loads the module and window
+src/AVDHostManager/
+  AVDHostManager.psd1 / .psm1
+  Auth/            sign-in, tenant picker, permission probe
+  Discovery/       Resource Graph queries, host pool / session host / VM model
+  Health/Quick/    control-plane checks
+  Health/Deep/     Run Command checks
+  Remediation/     one function per remediation, all -WhatIf aware
+  Batch/           queue, concurrency, waves, power-state restore
+  Credentials/     provider interface + Prompt, KeyVault, SecretManagement
+  Audit/  Reporting/  Settings/
+  RemoteScripts/   scripts executed on VMs via Run Command (self-contained, return JSON)
+  UI/              XAML + code-behind
+tests/Unit/        Pester, Az cmdlets mocked
+tests/Integration/ live tests, test pool only (see HANDOFF.md)
+docs/
+```
+
+## 11. Deferred (later versions)
+
+BeyondTrust provider · third-party app installs · OS disk expansion · unattended / scheduled mode with
+history and alerting · shared audit sink · shared team settings.

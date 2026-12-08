@@ -1,0 +1,97 @@
+# Handoff — testing and development on the work laptop (Claude via AWS Bedrock)
+
+This file is for the Claude Code instance that runs on the company work laptop. That instance was not
+part of the design session, so read this file and `docs/DESIGN.md` before doing anything.
+Keep the **Current state** section up to date at the end of every working session, on either side.
+
+## Why there are two Claude instances
+
+| Where | What it does | What it cannot do |
+|---|---|---|
+| Personal Mac (Claude Code desktop) | Design, most implementation, Pester unit tests with Az mocked | Reach the company Azure tenant |
+| Work laptop (Claude Code on AWS Bedrock) | Everything needing the real tenant: live discovery, health checks, remediation tests on the test pool, fixes found during testing | — |
+
+## Current state
+
+- 2026-12-08 — Design agreed (`docs/DESIGN.md`). **No code yet.** Next: scaffold the module and launcher,
+  then sign-in + discovery + quick-tier health grid as the first testable slice.
+
+<!-- Append newest entries at the top of this list:
+- YYYY-MM-DD — <who: Mac | Work laptop> — what changed, what was tested, what is broken, what is next. -->
+
+## First-time setup on the work laptop
+
+1. Windows, PowerShell 7.4+ (`pwsh`), Git.
+2. Get the code (see *Moving code between the machines* below) and check out `dev`.
+3. Install modules for the current user:
+   ```powershell
+   Install-Module Az.Accounts, Az.Resources, Az.Compute, Az.DesktopVirtualization, Az.ResourceGraph,
+       Az.OperationalInsights, Az.KeyVault, Pester -Scope CurrentUser
+   # optional
+   Install-Module Microsoft.Graph.Authentication, Microsoft.Graph.DeviceManagement,
+       Microsoft.PowerShell.SecretManagement -Scope CurrentUser
+   ```
+4. Create `tests/Integration/local.settings.json` (git-ignored) from
+   `tests/Integration/local.settings.example.json` once it exists. It names the tenant, the subscription,
+   the **test** host pool and the production host pool, plus test users. These values are
+   company-specific: they stay on the work laptop.
+5. The person signs in with `Connect-AzAccount` themselves. Claude never types or stores passwords,
+   secrets or tokens.
+
+## Testing rules — these are hard limits
+
+1. **Production host pool: read-only.** Discovery, quick tier, deep tier checks that only read
+   (disk, pending reboot, `quser`, `dsregcmd /status`, event logs), user lookup, reports, and `-WhatIf`
+   dry runs of batches. Nothing that changes a VM, a session, an assignment or a host pool setting.
+2. **Remediation and batch actions run only against the image-test host pool**, and only after the
+   person approves that specific run in chat (which VMs, which action).
+3. **Never** log off, message, restart or remediate a VM with an active user session, in any pool,
+   unless the person explicitly asks for that exact action.
+4. Agent reinstall and remove/re-register: test pool only, one VM first, confirm it returns to
+   `Available` with its user assignment intact before trying a batch.
+5. Check every remediation's `-WhatIf` output before running it for real.
+6. If the integration tests cannot tell which pool is test, stop — do not guess from names.
+
+## Keeping company data out of the repo
+
+The repo lives in a personal private GitHub account. Do **not** commit: tenant or subscription IDs,
+host pool / resource group / VM names, user names or UPNs, IP addresses, Log Analytics output, audit
+logs, screenshots of the real grid, or Run Command output from real VMs. Put them in git-ignored files
+(`local.settings.json`, `logs/`, `out/`). Bug reports in commits and in this file describe the problem in
+generic terms ("a host in UpgradeFailed with agent 1.0.x returns …") and use placeholders like
+`<test-vm-01>`.
+
+## How to report back
+
+At the end of a session on the work laptop, add a **Current state** entry with:
+
+- what was tested and against which pool (test / production-read-only),
+- pass/fail per feature, with sanitized error text,
+- any fixes committed (commit hashes),
+- behaviour of the real environment that differs from the design's assumptions (e.g. a status value or
+  health-check name not in the state catalogue, a permission the probe missed, a throttling limit hit).
+
+Commit to `dev` and push. The Mac side pulls, reads this file first, and continues.
+
+## Things only the real environment can settle
+
+Verify these during the first live sessions and record the answers (sanitized) under Current state:
+
+- Join type(s) actually in use on the session hosts (AD DS / hybrid / Entra ID) — the design handles all.
+- Whether VMs have outbound access to Microsoft's AVD agent download links (`go.microsoft.com/fwlink/...`;
+  confirm the current link IDs from Microsoft's "register session hosts" documentation).
+- Whether the host pools send diagnostics to a Log Analytics workspace (AVD Insights).
+- Whether operators can read the Entra user directory (`Get-AzADUser`) for full-name search.
+- Whether the operator's Graph access allows reading Intune device status and triggering Sync.
+- Run Command throughput and throttling at 20–25 concurrent VMs (read-only deep scan of production is
+  allowed and is the realistic load test).
+- The real list of AVD status values and health-check names seen, compared with DESIGN.md §4.3.
+
+## Conventions
+
+- Branches: `main` = releases, `dev` = work. Commit on `dev`.
+- Every remediation function supports `-WhatIf` and writes an audit entry.
+- Scripts sent to VMs live in `src/AVDHostManager/RemoteScripts/`, are self-contained (no module
+  dependency on the VM), and return a single JSON object.
+- Unit tests mock every Az cmdlet; integration tests are tagged `Integration` and read
+  `local.settings.json`.
