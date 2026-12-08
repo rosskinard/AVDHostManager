@@ -21,24 +21,6 @@ $script:AhmStateCatalogue = @{
     HealthCheckFailed       = @{ Severity = 'Warning'; Title = 'AVD health check failed'; Remediations = @('RestartAgentServices', 'RestartVm') }
 }
 
-$script:AhmRemediationCatalogue = [ordered]@{
-    RestartAgentServices   = 'Restart agent services'
-    RestartVm              = 'Restart VM'
-    ReinstallAgent         = 'Reinstall agent'
-    ReRegisterHost         = 'Remove and re-register'
-    ReinstallSxS           = 'Reinstall SxS stack'
-    RepairDomainJoin       = 'Repair domain join'
-    LogOffSession          = 'Log off session'
-    RemoveSession          = 'Remove session record'
-    EnableNewSessions      = 'Turn off drain mode'
-    AssignUser             = 'Assign user'
-    StartVm                = 'Start VM'
-    EnableStartVmOnConnect = 'Turn on Start VM on Connect'
-    ReapplyVm              = 'Reapply VM'
-    RedeployVm             = 'Redeploy VM'
-    RemoveSessionHost      = 'Remove session host record'
-}
-
 $script:AhmStateRank = @{ Critical = 0; Warning = 1; QuickOK = 2; Ready = 3 }
 $script:AhmStateLabel = @{ Critical = 'Critical'; Warning = 'Warning'; QuickOK = 'OK (quick)'; Ready = 'Ready' }
 
@@ -55,7 +37,15 @@ function New-AhmFinding {
         Severity     = $entry.Severity
         Title        = $entry.Title
         Detail       = $Detail
-        Remediations = @($entry.Remediations | ForEach-Object { [pscustomobject]@{ Id = $_; Name = $script:AhmRemediationCatalogue[$_] } })
+        Remediations = @($entry.Remediations | ForEach-Object {
+                [pscustomobject]@{
+                    Id        = $_
+                    Name      = $script:AhmRemediationCatalogue[$_].Name
+                    FindingId = $Id
+                    Allowed   = $true
+                    Reason    = $script:AhmRemediationCatalogue[$_].Description
+                }
+            })
     }
 }
 

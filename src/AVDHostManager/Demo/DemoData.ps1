@@ -113,6 +113,12 @@ function New-AhmDemoSnapshot {
     $lastRow = @(New-AhmHostRows -HostPool $noStartPool -SessionHosts @($last) -Vms $vms.ToArray() -Settings $Settings -Now $Now)[0]
     $rows = @($rows | Where-Object { $_.HostName -ne $last.HostName }) + $lastRow | Sort-Object StateRank, VmName
 
+    # Show what a fix the operator lacks permission for looks like.
+    foreach ($remediation in @($rows | Where-Object VmName -eq ('avd-demo-{0:d3}' -f ($HealthyCount + 16)) | ForEach-Object { $_.Findings } | ForEach-Object { $_.Remediations } | Where-Object Id -eq 'RedeployVm')) {
+        $remediation.Allowed = $false
+        $remediation.Reason = "You don't have permission: Microsoft.Compute/virtualMachines/redeploy/action."
+    }
+
     [pscustomobject]@{
         HostPool = $pool
         Rows     = @($rows)

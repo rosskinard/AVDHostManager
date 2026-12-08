@@ -44,10 +44,46 @@ $visible = @($ui.View | ForEach-Object { $_ })
 Assert ($visible.Count -eq 1) "Search for a user should find 1 host, found $($visible.Count)."
 $ui.SearchBox.Text = ''
 
+# Fix buttons are enabled from the row's access data, and greyed out where permission is missing.
+$provisioning = $rows | Where-Object { $_.Findings.Id -contains 'VmProvisioningFailed' } | Select-Object -First 1
+$redeploy = $provisioning.Findings.Remediations | Where-Object Id -eq 'RedeployVm'
+Assert (-not $redeploy.Allowed) 'Demo redeploy should be shown without permission.'
+
+# Demo fix run: plan, batches, results window (no Azure calls in demo mode).
+$module = Get-Module AVDHostManager
+$targets = @($rows | Where-Object { $_.Findings.Id -contains 'DrainMode' -or $_.Findings.Id -contains 'AgentUpgradeFailed' })
+& $module {
+    param($Targets)
+    $plan = New-AhmFixPlan -Rows $Targets -Recommended
+    $batches = @(Split-AhmPlanIntoBatches -Plan $plan -Settings $script:Ui.Settings)
+    $script:Ui.FixRun = @{ Batches = $batches; Index = 0; Results = [System.Collections.Generic.List[object]]::new(); Options = @{ DryRun = $true }; HostPool = $script:Ui.HostPoolCombo.SelectedItem; Stopped = $null }
+    Start-AhmNextFixBatch
+} $targets
+$owned = @($window.OwnedWindows)
+Assert ($owned.Count -eq 1) "Expected the results window to open, found $($owned.Count) owned windows."
+if ($owned.Count) {
+    $grid = $owned[0].FindName('ResultGrid')
+    Assert (@($grid.ItemsSource).Count -eq $targets.Count) "Results window shows $(@($grid.ItemsSource).Count) results for $($targets.Count) hosts."
+    $owned[0].Close()
+}
+
+# Parallel batch path: a dry run of a non-disruptive control-plane fix needs no Azure, so it exercises
+# ForEach-Object -Parallel, module import per runspace, progress counting and audit writes offline.
+$env:AHM_AUDIT_PATH = Join-Path ([IO.Path]::GetTempPath()) "ahm-smoke-audit-$([guid]::NewGuid())"
+$drainRows = @($rows | Select-Object -First 6)
+$items = @($drainRows | ForEach-Object { [pscustomobject]@{ Row = $_; FindingId = 'DrainMode'; SessionIds = @() } })
+$progress = [hashtable]::Synchronized(@{})
+$batch = @(Invoke-AhmRemediationBatch -Items $items -RemediationId EnableNewSessions -HostPool (Get-AhmDemoHostPool) -DryRun -ThrottleLimit 3 -Progress $progress)
+Assert ($batch.Count -eq 6) "Parallel batch returned $($batch.Count) results for 6 items."
+Assert (-not ($batch | Where-Object Outcome -ne 'DryRun')) "Parallel dry run outcomes: $(($batch.Outcome | Sort-Object -Unique) -join ', ')."
+Assert ($progress.Done -eq 6) "Progress counted $($progress.Done) of 6."
+Assert (@(Get-AhmAuditEntry -Last 50).Count -eq 6) 'Each parallel dry run should write one audit entry.'
+Remove-Item $env:AHM_AUDIT_PATH -Recurse -Force -ErrorAction SilentlyContinue
+
 if ($ScreenshotPath) {
     $window.Left = 0; $window.Top = 0
     $window.UpdateLayout()
-    $ui.HostGrid.SelectedIndex = 0
+    $ui.HostGrid.SelectedItem = $provisioning
     $window.UpdateLayout()
     $width = [int]$window.ActualWidth; $height = [int]$window.ActualHeight
     $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new($width, $height, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)

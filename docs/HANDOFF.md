@@ -13,6 +13,43 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-08 — Mac — **Slice 2 built: remediations, batches, audit, permissions.** The fix buttons in
+  the detail pane now work, and "Fix selected…" runs one remediation (or each host's recommended fix)
+  on many hosts. 15 remediations: restart agent services, restart / start / reapply / redeploy VM,
+  reinstall agent in place, remove and re-register (keeps the assignment), reinstall SxS stack, repair
+  domain join (Detect / RepairDomain / LeaveEntra, credential from Prompt, Key Vault or
+  SecretManagement), log off / remove session record, turn off drain mode, assign user, turn on Start VM
+  on Connect (pool-wide), remove session host record. Engine rules: **dry run is ticked by default**
+  and lists the steps it would take; a host with an active session is skipped unless Force is ticked
+  (then the user gets a message and `ForceWaitMinutes`, default 10); a deallocated VM is started for
+  Run Command work and put back afterwards; one registration token per batch; agent-touching fixes run
+  in waves (first 10%, stop if more than 20% fail, you approve each next wave); every action goes to
+  `%LOCALAPPDATA%\AVDHostManager\audit\*.jsonl` ("Audit log" button opens the folder). Buttons are greyed
+  with a tooltip when the permission probe says your role lacks the needed action. Remote scripts run
+  under Windows PowerShell 5.1 as SYSTEM and print `AHM-RESULT:{json}`. 95 mocked Pester tests and the
+  WPF smoke test (including a demo fix run and a parallel dry-run batch) pass in the Windows 11 VM.
+  **Nothing has run against real Azure.**
+  **Next on the work laptop — run in this order, stop and report at the first surprise:**
+  1. `./tests/Invoke-Tests.ps1` passes on the laptop.
+  2. Read-only checks from slice 1 below, if not done yet.
+  3. Permission probe: sign in, open each pool, confirm the fix buttons you expect are enabled for your
+     role and greyed ones show a sensible reason. Report any action string the probe got wrong.
+  4. **Dry runs (production allowed):** pick several problem hosts in production, "Fix selected…" with
+     dry run ticked. Nothing may change in Azure. Check the "Would: …" steps make sense and the audit
+     file has `DryRun` entries.
+  5. **Real fixes — image-test pool only, one host at a time, the person approves each run in chat
+     first, never on a host with an active session:** restart agent services → reapply VM → restart VM
+     → turn off drain mode → reinstall agent (watch the host return to Available and the agent version)
+     → remove and re-register (check the assigned user is the same afterwards). Then a batch of 2–3 test
+     hosts with reinstall agent to see waves and the token reuse.
+  6. Repair domain join: Detect mode first; only try RepairDomain/LeaveEntra on a test host that is
+     really broken, with the credential provider your team uses (Key Vault or SecretManagement if
+     possible; BeyondTrust is not built).
+  Known assumptions to confirm: Run Command output format on your images (the `AHM-RESULT` line must
+  reach the output); the agent/bootloader download links (`AgentDownload` in settings) are reachable
+  from the VMs, or set them to an internal share; `Send-AzWvdUserSessionMessage` shows on the user's
+  desktop; managed Run Command cleanup leaves no `ahm-*` run commands on the VM (check in the portal);
+  how long reinstall agent takes before the host reports `IsRegistered`.
 - 2026-12-08 — Mac — **Slice 1 built: read-only quick-tier dashboard.** Launcher, sign-in (browser or
   device code) with tenant picker, host pool discovery through Resource Graph, quick-tier health rules,
   WPF grid with filter/search/detail pane, auto-refresh, per-operator settings, demo mode. No remediation

@@ -1,6 +1,9 @@
 # AVD Host Manager — Design
 
-Status: design agreed in a grilling session on 2026-12-08. Slice 1 (read-only quick-tier dashboard) built.
+Status: design agreed in a grilling session on 2026-12-08. Slice 1 (read-only quick-tier dashboard) and
+slice 2 (remediation engine, 15 remediations, batches with waves, audit log, permission probe, credential
+providers Prompt/KeyVault/SecretManagement) built; neither tested against real Azure yet. Not built: deep
+tier (Run Command health checks, disk cleanup), Intune state, user lookup, reports, agent update window.
 Decision numbers (Q1…Q37) refer to that session and are kept so later changes can cite them.
 
 ## 1. Purpose
@@ -166,20 +169,20 @@ app group, user assigned in both pools — plus matching Log Analytics connectio
 - **Reports (Q32):** export the current filtered grid to CSV and to a self-contained HTML report (pool
   summary, counts by state, problem VMs, recent remediations).
 
-## 10. Proposed source layout
+## 10. Source layout
 
 ```
 Start-AVDHostManager.ps1          launcher: PS7 + module checks, then loads the module and window
 src/AVDHostManager/
   AVDHostManager.psd1 / .psm1
-  Auth/            sign-in, tenant picker, permission probe
+  Auth/            sign-in, tenant picker
+  Azure/           ARM REST calls, long-running operations, VM actions, Run Command
   Discovery/       Resource Graph queries, host pool / session host / VM model
-  Health/Quick/    control-plane checks
-  Health/Deep/     Run Command checks
-  Remediation/     one function per remediation, all -WhatIf aware
-  Batch/           queue, concurrency, waves, power-state restore
+  Health/          state catalogue + quick (control-plane) checks; deep checks to come
+  Permissions/     permission probe, greying of fix buttons
+  Remediation/     catalogue, engine (dry run, session safety, power restore), batches and waves
   Credentials/     provider interface + Prompt, KeyVault, SecretManagement
-  Audit/  Reporting/  Settings/
+  Audit/  Settings/  Demo/  (Reporting/ to come)
   RemoteScripts/   scripts executed on VMs via Run Command (self-contained, return JSON)
   UI/              XAML + code-behind
 tests/Unit/        Pester, Az cmdlets mocked

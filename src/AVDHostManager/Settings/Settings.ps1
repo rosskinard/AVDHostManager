@@ -35,6 +35,27 @@ function Get-AhmDefaultSettings {
             # thread so the window stays responsive, so the system browser is the default.
             UseWam        = $false
         }
+        AgentDownload       = @{
+            # Microsoft's current download links for the AVD agent and boot loader.
+            AgentUrl      = 'https://go.microsoft.com/fwlink/?linkid=2310011'
+            BootLoaderUrl = 'https://go.microsoft.com/fwlink/?linkid=2311028'
+        }
+        Credentials         = @{
+            DomainJoinRepair = @{
+                Provider           = 'Prompt'   # Prompt, KeyVault or SecretManagement
+                UserName           = ''
+                VaultName          = ''
+                UserSecretName     = ''
+                PasswordSecretName = ''
+                SecretVault        = ''
+                SecretName         = ''
+            }
+        }
+        Batch               = @{
+            ThrottleLimit      = 10
+            FirstWavePercent   = 10
+            StopFailurePercent = 20
+        }
         LastTenantId        = $null
         LastHostPoolId      = $null
     }

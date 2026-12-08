@@ -24,8 +24,12 @@ The launcher offers to install the Az modules it needs for your user account.
 
 ## Status
 
-Slice 1: read-only quick-tier dashboard (sign-in, tenant picker, host pool discovery, health grid).
-Remediation, deep checks, batches and reports come next.
+- Slice 1: read-only quick-tier dashboard (sign-in, tenant picker, host pool discovery, health grid).
+- Slice 2: remediations (agent restart/reinstall/re-register, VM power actions, SxS, domain join,
+  sessions, drain, assignment) with dry run, session safety, batches in waves, audit log and
+  permission-aware buttons. Not yet tested against real Azure.
+
+Deep (Run Command) health checks, disk cleanup, user lookup and reports come next.
 
 - Design: [docs/DESIGN.md](docs/DESIGN.md)
 - Testing on the work laptop: [docs/HANDOFF.md](docs/HANDOFF.md)

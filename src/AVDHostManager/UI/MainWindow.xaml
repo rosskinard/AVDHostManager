@@ -80,13 +80,20 @@
     </Border>
 
     <!-- Summary -->
-    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="14,10,14,0">
+    <DockPanel Grid.Row="2" Margin="14,10,14,0" LastChildFill="False">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button x:Name="FixButton" Content="Fix selected…" Padding="12,3" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                ToolTip="Choose a fix for the selected hosts. Ctrl+click or Shift+click to select several."/>
+        <Button x:Name="AuditButton" Content="Audit log" Padding="12,3" Margin="8,0,0,0" ToolTip="Open the folder with the audit log of every action"/>
+      </StackPanel>
+    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
       <TextBlock x:Name="TotalText" FontWeight="SemiBold" Margin="0,0,18,0"/>
       <Border Background="#F8D3D7" CornerRadius="3" Padding="7,1" Margin="0,0,8,0"><TextBlock x:Name="CriticalText"/></Border>
       <Border Background="#FCEBB6" CornerRadius="3" Padding="7,1" Margin="0,0,8,0"><TextBlock x:Name="WarningText"/></Border>
       <Border Background="#D3ECDD" CornerRadius="3" Padding="7,1" Margin="0,0,18,0"><TextBlock x:Name="OkText"/></Border>
       <TextBlock x:Name="SnapshotText" Foreground="#6B7280" VerticalAlignment="Center"/>
     </StackPanel>
+    </DockPanel>
 
     <!-- Grid and details -->
     <Grid Grid.Row="3" Margin="14,10,14,10">
@@ -167,9 +174,8 @@
                           </ItemsControl.ItemsPanel>
                           <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                              <Button Content="{Binding Name}" Padding="8,2" Margin="0,0,6,4" IsEnabled="False"
-                                      ToolTipService.ShowOnDisabled="True"
-                                      ToolTip="Remediation actions arrive in the next build."/>
+                              <Button Content="{Binding Name}" Padding="8,2" Margin="0,0,6,4" IsEnabled="{Binding Allowed}"
+                                      ToolTipService.ShowOnDisabled="True" ToolTip="{Binding Reason}"/>
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>
                         </ItemsControl>
