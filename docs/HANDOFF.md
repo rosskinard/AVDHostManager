@@ -61,6 +61,44 @@ logs, screenshots of the real grid, or Run Command output from real VMs. Put the
 generic terms ("a host in UpgradeFailed with agent 1.0.x returns …") and use placeholders like
 `<test-vm-01>`.
 
+## Moving code between the machines (Q35)
+
+There are two repos:
+
+- **Personal private GitHub repo** (`AVDHostManager`): the clean source of truth. The Mac works here.
+  The work laptop can read it.
+- **Company enterprise GitHub repo**: the work laptop's working copy. Company-specific commits,
+  settings and test results may live here.
+
+Flow:
+
+1. **Personal → enterprise:** on the work laptop, add the personal repo as a second remote
+   (`git remote add personal <url>`), fetch, and merge `personal/dev` into the enterprise `dev`.
+2. **Enterprise → personal:** the work-laptop Claude prepares a **sanitized** change set:
+   - Review the whole diff against *Keeping company data out of the repo*. Strip or replace with
+     placeholders every tenant, subscription, host pool, resource group, VM, user or IP value, plus any
+     logs or output.
+   - Put the clean changes on a branch based on `personal/dev`, by cherry-pick or by re-applying, so no
+     company commit ever reaches the personal history.
+   - Show the person the final diff. Push to the personal repo only after they approve it.
+   - Never push enterprise history, tags or branches to the personal remote.
+3. The Mac pulls `dev` and reads **Current state** first.
+
+## Who changes what (Q36)
+
+The work-laptop instance **fixes and commits small bugs** found during testing. Examples: wrong property
+names, parsing of real status values, throttling and retry tuning, permission-probe gaps. Anything that
+changes the design goes into **Current state** as a proposal for the Mac side instead of being built.
+That includes new remediations, a changed state catalogue, changed safety rules and new dependencies.
+This keeps the two copies from drifting apart.
+
+## Before code reaches the work laptop (Q37)
+
+The Mac side runs the mocked Pester suite and a WPF smoke test, where the window loads and the grid
+binds to fake data, in its local Windows 11 VM before each handoff. Code arriving on the work laptop
+has passed those tests. A failure there is most likely caused by the real environment, not by a basic
+bug.
+
 ## How to report back
 
 At the end of a session on the work laptop, add a **Current state** entry with:
@@ -71,7 +109,9 @@ At the end of a session on the work laptop, add a **Current state** entry with:
 - behaviour of the real environment that differs from the design's assumptions (e.g. a status value or
   health-check name not in the state catalogue, a permission the probe missed, a throttling limit hit).
 
-Commit to `dev` and push. The Mac side pulls, reads this file first, and continues.
+Commit to the enterprise `dev` branch. Then move the sanitized changes, including this file's new
+entry, to the personal repo as described in *Moving code between the machines*. The Mac side pulls,
+reads this file first, and continues.
 
 ## Things only the real environment can settle
 

@@ -22,6 +22,7 @@ AVD environment can sign in and use it.
 | GUI (Q2) | **WPF**, XAML loaded at runtime. Main view = sortable/filterable grid of session hosts + detail/remediation pane. |
 | Distribution (Q27) | Module folder + `Start-AVDHostManager.ps1`, shipped as a zip; Authenticode-signed if a code-signing cert is available, otherwise README covers `Unblock-File` / execution policy. |
 | Repo (Q34) | Private GitHub repo `AVDHostManager`; `main` = releases, `dev` = work in progress. |
+| Two-machine workflow (Q35–Q37) | The Mac builds and runs mocked tests in a local Windows VM. The work laptop (Claude on Bedrock) runs live tests from a company enterprise GitHub copy, fixes small bugs, and sends sanitized changes back to the personal repo. See `docs/HANDOFF.md`. |
 
 Required modules: `Az.Accounts`, `Az.Resources`, `Az.Compute`, `Az.DesktopVirtualization`,
 `Az.ResourceGraph`, `Az.OperationalInsights`, `Az.KeyVault`. Optional: `Microsoft.Graph.Authentication`
