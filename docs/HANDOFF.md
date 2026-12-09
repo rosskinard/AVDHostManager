@@ -13,6 +13,65 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-09 — Work laptop — **Third round of real-use feedback: concurrency, sort+filter, two
+  real bugs.** None of this re-verified against real Azure yet (mocked Pester suite + WPF smoke test
+  only: 230 tests + smoke test pass).
+  1. **Design change — multiple fixes/deep checks without waiting.** The person chose the safer of two
+     options offered: no new runspaces, same single shared background queue (still one Azure call at a
+     time, in the order started — no change to the "one registration token per host pool" or Run
+     Command safety rules). `$ui.FixRun`/`$ui.DeepRun` (one shared run each) became
+     `$ui.FixRuns`/`$ui.DeepRuns` (dictionaries keyed by a GUID per run); `Start-AhmFix`/
+     `Start-AhmDeepScan` no longer refuse to start a second one. Each run still gets its own Results
+     window (`Show-AhmResultsWindow` was already non-modal, so this needed no change). Smoke-tested by
+     starting two demo fixes without closing the first and checking both results windows show the
+     right, non-overlapping host counts.
+     **Gotcha worth remembering**: a plain PowerShell scriptblock passed as `-OnTick`/`-OnComplete`
+     does **not** close over the enclosing function's local variables (e.g. a `-RunId` parameter) the
+     way it would in most languages — it resolves them dynamically at the call site when it finally
+     runs (here, from the shared `JobTimer`'s tick, long after `Start-AhmNextFixBatch` has returned),
+     so a bare `$RunId` inside one would resolve against the wrong scope entirely. `.GetNewClosure()`
+     on the scriptblock literal snapshots the variable's current value at creation time and fixes this;
+     every other deferred handler in this file sidesteps the issue by only reading from `$script:Ui`,
+     which doesn't need a closure. Mentioned here because it is easy to reach for `$script:Ui.FixRuns`
+     and forget the run still needs its own id threaded through somehow.
+  2. **Column sort restored alongside the filter ▾ buttons** (`CanUserSort` was `False` on all of them
+     after last round, to dodge a routing conflict). The actual fix: each filter button now marks its
+     own click `Handled` directly (an instance `Add_Click`, not the ancestor-level `AddHandler` from
+     last round), which stops the bubbling event before it ever reaches `DataGridColumnHeader`'s own
+     class handler. **Not fully verified**: simulating a real click-to-sort in the smoke test proved
+     unreliable — `DataGridColumnHeader`'s sort trigger appears to live in its own low-level mouse
+     handling rather than purely the `Click` routed event, so `RaiseEvent` alone didn't trigger it, and
+     wiring up a `UIElementAutomationPeer` correctly from PowerShell didn't pan out either in the time
+     available. What the smoke test does check: `CanUserSort` is back on, and clicking a filter button
+     does not itself leave a stray sort applied. **Next on the work laptop:** click a column header
+     away from its ▾ button for real and confirm it still sorts.
+  3. **Selected-row text was hard to read**: the default WPF selection highlight is a bright blue with
+     white text, low-contrast against this grid's dark status colors (red "UpgradeFailed" on bright
+     blue, especially). Fixed by overriding `SystemColors.HighlightBrushKey`/`ControlBrushKey` (and
+     their …TextBrushKey pairs) scoped to just the main grid, to a light blue background with dark
+     text — confirmed by screenshot before/after.
+  4. **VM uptime column added** (`UptimeText`, from the deep check's `os.bootUtc`; blank until one has
+     run, same as the other deep-tier columns).
+  5. **Bug, confirmed against this machine: Windows 11 was showing as "Windows 10".** `ProductName` in
+     the registry is not reliable — many Windows 11 builds still literally say "Windows 10 \<edition\>"
+     (both are NT 10.0; Microsoft didn't update this string everywhere). This machine itself reproduces
+     it: `ProductName` says "Windows 10 Enterprise" on build 26300. Fixed by using the build number
+     (≥22000 → 11) and `DisplayVersion` (already "26H2"-style) instead of trusting `ProductName`
+     outright; only overrides when `ProductName` actually said "Windows 10/11" to begin with, so an
+     unexpected OS is left alone. Live-verified on this machine: now correctly reports "Windows 11
+     Enterprise 26H2".
+  6. **Dry Run checkbox replaced with two buttons** ("Dry run" / "Run now — changes N host(s)") in the
+     fix confirmation dialog, so which one runs is never a matter of noticing a checkbox's state.
+  7. **Post-fix auto deep-check now waits 30 seconds** before re-checking hosts a real (non-dry-run)
+     fix just touched, rather than immediately — a VM just restarted or reinstalled needs a moment
+     before Run Command and the AVD agent can answer. Not automatically tested (a real 30-second wait
+     inside the test suite was not worth it); the delay itself is a one-shot `DispatcherTimer`, the
+     same pattern as the agent-version check's background job from last round.
+  **Next on the work laptop, test pool only, approved in chat first:** start a Fix on one host and a
+  Deep check on a different host without waiting for the first to finish, confirm both finish correctly
+  with their own results, and that Azure calls are still visibly sequential in the audit log (not
+  actually simultaneous) — that is the whole point of the "non-blocking queue" choice.
+
 - 2026-12-09 — Work laptop — **Second round of real-use feedback: grid UX, Windows Update detail,
   two new remediations.** None of this re-verified against real Azure yet (mocked Pester suite + WPF
   smoke test only: 230 tests + smoke test pass).

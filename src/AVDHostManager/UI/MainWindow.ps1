@@ -48,6 +48,12 @@ function New-AhmMainWindow {
         LatestAgentVersion   = $null   # Microsoft's current Production release, once Start-AhmAgentVersionCheck finds it
         AgentVersionCheckJob = $null
         AgentVersionCheckTimer = $null
+        # Keyed by a run id (not a single field): several fixes/deep checks can be started without
+        # waiting for an earlier one to finish. The shared background runspace still runs one Azure
+        # call at a time regardless (Invoke-AhmBackground's own queue), in the order they were started;
+        # this only lets the operator queue the next one instead of being blocked from starting it.
+        FixRuns  = [System.Collections.Generic.Dictionary[string, hashtable]]::new()
+        DeepRuns = [System.Collections.Generic.Dictionary[string, hashtable]]::new()
     }
     foreach ($name in $script:AhmControlNames) {
         $control = $window.FindName($name)
@@ -105,21 +111,21 @@ function New-AhmMainWindow {
             }
         })
     # Column filter ▾ buttons live in the static column headers (not a per-row template), tagged with
-    # the row property they filter on. .OriginalSource, not .Source: DataGridColumnHeader (itself a
-    # ButtonBase) and the DataGrid both re-raise Click as themselves while it bubbles past (their own
-    # sort/selection bookkeeping), so by the time it reaches this handler .Source says "DataGrid", not
-    # the button that was actually clicked — .OriginalSource is never rewritten that way. Walking up
-    # from it is just defensive, since here it is already the Button. handledEventsToo=$true: the
-    # header's own class handler marks the event Handled on its way past (even with CanUserSort=False),
-    # which would otherwise stop it here before this handler ever sees it.
-    $ui.HostGrid.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
-            param($sender, $e)
-            $node = $e.OriginalSource
-            while ($node -and -not ($node -is [System.Windows.Controls.Button] -and $node.Tag)) {
-                $node = [System.Windows.Media.VisualTreeHelper]::GetParent($node)
-            }
-            if ($node) { Show-AhmColumnFilterPopup -Property ([string]$node.Tag) -Button $node }
-        }, $true)
+    # the row property they filter on. Wired directly on each button, not caught via AddHandler on an
+    # ancestor: DataGridColumnHeader is itself a ButtonBase, and sorting is restored on these columns
+    # (CanUserSort=True) now that filtering works alongside it, so a click on the ▾ button must mark
+    # the event Handled here, at the button itself — the first point in the bubble route — or the
+    # header's own class handler (closer to the button than any ancestor-level handler could intercept
+    # it) would also treat the same click as "sort this column".
+    foreach ($column in $ui.HostGrid.Columns) {
+        $filterButton = @($column.Header.Children | Where-Object { $_ -is [System.Windows.Controls.Button] -and $_.Tag })[0]
+        if (-not $filterButton) { continue }
+        $filterButton.Add_Click({
+                param($sender, $e)
+                $e.Handled = $true
+                Show-AhmColumnFilterPopup -Property ([string]$sender.Tag) -Button $sender
+            })
+    }
     $ui.FilterApplyButton.Add_Click({ Confirm-AhmColumnFilter })
     $ui.FilterClearButton.Add_Click({ Clear-AhmColumnFilter })
     $ui.FilterSelectAllCheck.Add_Click({
@@ -688,12 +694,15 @@ function Update-AhmDetail {
 
 function Update-AhmFixButton {
     $ui = $script:Ui
-    $ui.FixButton.IsEnabled = ($ui.HostGrid.SelectedItems.Count -gt 0) -and -not $ui.Current -and -not $ui.FixRun
+    # Fix and Deep check no longer wait for an earlier one to finish: starting one just adds it to the
+    # same background queue, behind whatever is already running or queued (Invoke-AhmBackground still
+    # runs one Azure call at a time; this only affects whether the operator can queue the next one).
+    $ui.FixButton.IsEnabled = ($ui.HostGrid.SelectedItems.Count -gt 0)
     $ui.FindUserButton.IsEnabled = @($ui.AllHostPools | Where-Object IsPersonal).Count -gt 0
     $ui.ExportButton.IsEnabled = [bool]$ui.Snapshot -and $ui.Rows.Count -gt 0
     $ui.AgentUpdateButton.IsEnabled = [bool]$ui.Snapshot -and -not $ui.Current
     $ui.IntuneButton.IsEnabled = -not $ui.Demo -and -not $ui.Current -and [bool]$ui.Settings.LastTenantId -and $ui.AccountText.Text -ne 'Not signed in'
-    $ui.DeepCheckButton.IsEnabled = ($ui.Rows.Count -gt 0) -and -not $ui.Current -and -not $ui.FixRun -and $ui.Snapshot -and $ui.Snapshot.HostPool.IsPersonal
+    $ui.DeepCheckButton.IsEnabled = ($ui.Rows.Count -gt 0) -and $ui.Snapshot -and $ui.Snapshot.HostPool.IsPersonal
 }
 
 function Open-AhmAuditFolder {
@@ -719,8 +728,6 @@ function Start-AhmFix {
         [switch] $Recommended
     )
     $ui = $script:Ui
-    if ($ui.FixRun) { Show-AhmError 'A fix is already running. Wait for it to finish.'; return }
-    if (Test-AhmJobPending -Kind 'DeepScan') { Show-AhmError 'A deep check is running. Wait for it to finish.'; return }
     $pool = $ui.HostPoolCombo.SelectedItem
     $plan = if ($Recommended) { New-AhmFixPlan -Rows $Rows -Recommended } else { New-AhmFixPlan -Rows $Rows -RemediationId $RemediationId }
     if (-not $plan.Groups) {
@@ -730,7 +737,10 @@ function Start-AhmFix {
     $batches = @(Split-AhmPlanIntoBatches -Plan $plan -Settings $ui.Settings)
     $options = Show-AhmConfirmDialog -Plan $plan -Batches $batches -Settings $ui.Settings -Owner $ui.Window -Demo:$ui.Demo
     if (-not $options) { return }
-    $ui.FixRun = @{
+    # A fresh id, not a single shared field: this run does not wait for any earlier fix or deep check
+    # to finish, so more than one can be in flight (each with its own Results window) at once.
+    $runId = [guid]::NewGuid().ToString()
+    $ui.FixRuns[$runId] = @{
         Batches  = $batches
         Index    = 0
         Results  = [System.Collections.Generic.List[object]]::new()
@@ -738,14 +748,15 @@ function Start-AhmFix {
         HostPool = $pool
         Stopped  = $null
     }
-    Update-AhmFixButton
-    Start-AhmNextFixBatch
+    Start-AhmNextFixBatch -RunId $runId
 }
 
 function Start-AhmNextFixBatch {
+    param([Parameter(Mandatory)] [string] $RunId)
     $ui = $script:Ui
-    $run = $ui.FixRun
-    if ($run.Index -ge $run.Batches.Count) { Complete-AhmFixRun; return }
+    $run = $ui.FixRuns[$RunId]
+    if (-not $run) { return }
+    if ($run.Index -ge $run.Batches.Count) { Complete-AhmFixRun -RunId $RunId; return }
     $batch = $run.Batches[$run.Index]
     $waveText = if ($batch.WaveCount -gt 1) { " (wave $($batch.Wave) of $($batch.WaveCount))" } else { '' }
 
@@ -759,7 +770,7 @@ function Start-AhmNextFixBatch {
                 })
         }
         $run.Index++
-        Start-AhmNextFixBatch
+        Start-AhmNextFixBatch -RunId $RunId
         return
     }
 
@@ -767,6 +778,11 @@ function Start-AhmNextFixBatch {
     $run.Progress = $progress
     $verb = if ($run.Options.DryRun) { 'Dry run of' } else { 'Running' }
     $run.StatusPrefix = "$verb $($batch.Name)$waveText"
+    # .GetNewClosure(): OnTick/OnComplete run later, outside this function's own call, so $RunId must
+    # be captured as a value now rather than looked up as a local variable that would otherwise no
+    # longer be in scope by the time they run (plain scriptblocks in PowerShell resolve variables
+    # dynamically at the call site, not at the point they were written — same reason the rest of this
+    # file's deferred handlers read everything through $script:Ui instead).
     Invoke-AhmBackground -Kind 'Fix' -Status "$($run.StatusPrefix): starting…" -Parameters @{
         Items         = $batch.Items
         RemediationId = $batch.RemediationId
@@ -787,12 +803,13 @@ function Start-AhmNextFixBatch {
         if ($Credential) { $params.Credential = $Credential }
         Invoke-AhmRemediationBatch @params
     } -OnTick {
-        $run = $script:Ui.FixRun
+        $run = $script:Ui.FixRuns[$RunId]
         if ($run -and $run.Progress) { $script:Ui.StatusText.Text = "$($run.StatusPrefix): $($run.Progress.Done) of $($run.Progress.Total) hosts done…" }
-    } -OnComplete {
+    }.GetNewClosure() -OnComplete {
         param($output, $failure, $errors)
         $ui = $script:Ui
-        $run = $ui.FixRun
+        $run = $ui.FixRuns[$RunId]
+        if (-not $run) { return }
         $batch = $run.Batches[$run.Index]
         if ($failure) {
             foreach ($item in $batch.Items) {
@@ -813,7 +830,7 @@ function Start-AhmNextFixBatch {
             $percent = if ($batch.Items.Count) { [math]::Round(100 * $failed / $batch.Items.Count) } else { 0 }
             if ($failure -or $percent -gt $ui.Settings.Batch.StopFailurePercent) {
                 $run.Stopped = "Stopped after wave $($batch.Wave): $failed of $($batch.Items.Count) hosts failed ($percent%)."
-                Complete-AhmFixRun
+                Complete-AhmFixRun -RunId $RunId
                 return
             }
             $summary = ($results | Group-Object Outcome | ForEach-Object { "$($_.Count) $($_.Name.ToLowerInvariant())" }) -join ', '
@@ -822,18 +839,19 @@ function Start-AhmNextFixBatch {
                 'Next wave', 'YesNo', 'Question')
             if ($answer -ne 'Yes') {
                 $run.Stopped = "Stopped after wave $($batch.Wave) at your request."
-                Complete-AhmFixRun
+                Complete-AhmFixRun -RunId $RunId
                 return
             }
         }
-        Start-AhmNextFixBatch
-    }
+        Start-AhmNextFixBatch -RunId $RunId
+    }.GetNewClosure()
 }
 
 function Complete-AhmFixRun {
+    param([Parameter(Mandatory)] [string] $RunId)
     $ui = $script:Ui
-    $run = $ui.FixRun
-    $ui.FixRun = $null
+    $run = $ui.FixRuns[$RunId]
+    $ui.FixRuns.Remove($RunId)
     Update-AhmFixButton
     if (-not $run) { return }
     $kind = if ($run.Options.DryRun) { 'Dry run' } else { 'Fix results' }
@@ -845,8 +863,26 @@ function Complete-AhmFixRun {
         # Check the fixed hosts again from the inside so their deep findings are not left stale.
         $fixed = @($run.Results | Where-Object Outcome -eq 'Succeeded' | ForEach-Object HostName | Sort-Object -Unique)
         $again = @($ui.Rows | Where-Object { $_.HostName -in $fixed -and $_.Deep })
-        if ($again) { Start-AhmDeepScan -Rows $again -Quiet }
+        if ($again) { Start-AhmDelayedDeepScan -Rows $again }
     }
+}
+
+function Start-AhmDelayedDeepScan {
+    <#
+    .SYNOPSIS
+    Re-checks hosts 30 seconds after a real fix, not immediately: a VM that was just restarted or had
+    its agent reinstalled needs a little time before Run Command and the AVD agent can answer, so an
+    immediate re-check would likely just report "not ready" rather than the real result.
+    #>
+    param([Parameter(Mandatory)] [object[]] $Rows)
+    $timer = [System.Windows.Threading.DispatcherTimer]::new()
+    $timer.Interval = [timespan]::FromSeconds(30)
+    $timer.Tag = $Rows   # not a captured local variable: the Tag survives independently of PowerShell scope
+    $timer.Add_Tick({
+            $this.Stop()
+            Start-AhmDeepScan -Rows @($this.Tag) -Quiet
+        })
+    $timer.Start()
 }
 
 # --- Deep checks -------------------------------------------------------------------------------------
@@ -889,9 +925,11 @@ function Start-AhmDeepScan {
         $ui.StatusText.Text = "Demo deep check of $($Rows.Count) host(s) finished. Nothing was sent to Azure."
         return
     }
-    if (Test-AhmJobPending -Kind 'DeepScan') { Show-AhmError 'A deep check is already running.'; return }
+    # A fresh id, not a single shared field: lets several deep checks (or a deep check alongside a
+    # fix) run without waiting for an earlier one to finish — see Start-AhmFix for the same change.
+    $runId = [guid]::NewGuid().ToString()
     $progress = [hashtable]::Synchronized(@{ Total = $Rows.Count; Done = 0; Results = [System.Collections.Concurrent.ConcurrentQueue[object]]::new() })
-    $ui.DeepRun = @{ Progress = $progress; Quiet = [bool]$Quiet; LastApply = [datetime]::MinValue }
+    $ui.DeepRuns[$runId] = @{ Progress = $progress; Quiet = [bool]$Quiet; LastApply = [datetime]::MinValue }
     Invoke-AhmBackground -Kind 'DeepScan' -Status "Deep check of $($Rows.Count) host(s): starting…" -Parameters @{
         Rows          = $Rows
         HostPool      = $pool
@@ -902,7 +940,7 @@ function Start-AhmDeepScan {
         param($Rows, $HostPool, [hashtable]$Settings, [int]$ThrottleLimit, [hashtable]$Progress)
         Invoke-AhmDeepScan -Rows $Rows -HostPool $HostPool -Settings $Settings -ThrottleLimit $ThrottleLimit -Progress $Progress
     } -OnTick {
-        $run = $script:Ui.DeepRun
+        $run = $script:Ui.DeepRuns[$RunId]
         if (-not $run) { return }
         $script:Ui.StatusText.Text = "Deep check: $($run.Progress.Done) of $($run.Progress.Total) hosts done…"
         # Show results as hosts finish, at most once a second.
@@ -914,11 +952,11 @@ function Start-AhmDeepScan {
             $null = Merge-AhmDeepResult -Map $script:Ui.DeepResults -Results $batch.ToArray()
             Update-AhmDeepRows
         }
-    } -OnComplete {
+    }.GetNewClosure() -OnComplete {
         param($output, $failure, $errors)
         $ui = $script:Ui
-        $run = $ui.DeepRun
-        $ui.DeepRun = $null
+        $run = $ui.DeepRuns[$RunId]
+        $ui.DeepRuns.Remove($RunId)
         if ($failure) { Show-AhmError "The deep check failed: $($failure.Message)"; return }
         $results = @($output | Where-Object { $_ -and $_.PSObject.Properties['Outcome'] })
         $null = Merge-AhmDeepResult -Map $ui.DeepResults -Results $results
@@ -929,10 +967,10 @@ function Start-AhmDeepScan {
             }) -join ', '
         $ui.StatusText.Text = "Deep check finished: $summary."
         $noPermission = @($results | Where-Object Outcome -eq 'NoPermission')
-        if ($noPermission -and -not $run.Quiet) {
+        if ($noPermission -and $run -and -not $run.Quiet) {
             Show-AhmError "You are not allowed to run the deep check on $($noPermission.Count) host(s). It needs Microsoft.Compute/virtualMachines/runCommand/action on the VMs."
         }
-    }
+    }.GetNewClosure()
 }
 
 # --- Demo mode ------------------------------------------------------------------------------------

@@ -28,9 +28,24 @@ catch { Add-Error 'disk' $_ }
 try {
     $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     $os = Get-CimInstance -ClassName Win32_OperatingSystem
+    # ProductName is not reliable for telling 10 and 11 apart: on many builds it still literally says
+    # "Windows 10 <edition>" on a genuine Windows 11 machine (both are internally NT 10.0; Microsoft
+    # did not update this string everywhere). The build number is authoritative (11 starts at 22000),
+    # and DisplayVersion already has the feature-update label (e.g. "23H2") Microsoft itself uses, so
+    # neither needs guessing. Only overridden when ProductName actually says "Windows 10/11" to begin
+    # with, so an unexpected OS (e.g. Windows Server, not expected on an AVD session host) is untouched.
+    $name = [string]$cv.ProductName
+    if ($name -match '^Windows 1[01]\b') {
+        $build = 0
+        $null = [int]::TryParse([string]$cv.CurrentBuild, [ref]$build)
+        $major = if ($build -ge 22000) { 'Windows 11' } else { 'Windows 10' }
+        $edition = ($name -replace '^Windows 1[01]\s*', '').Trim()
+        $displayVersion = [string]$cv.DisplayVersion
+        $name = (@($major, $edition, $displayVersion) | Where-Object { $_ }) -join ' '
+    }
     $result.os = @{
         version = "10.0.$($cv.CurrentBuild).$($cv.UBR)"
-        name    = Limit-Text $cv.ProductName 60
+        name    = Limit-Text $name 60
         bootUtc = $os.LastBootUpTime.ToUniversalTime().ToString('o')
     }
 }

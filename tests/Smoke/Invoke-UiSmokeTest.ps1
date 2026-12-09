@@ -72,6 +72,15 @@ if ($statusButton) {
     Assert ($statusButton.Content -eq '▾') "Filter button should drop its active glyph after clearing, shows '$($statusButton.Content)'."
 }
 
+# Sorting itself (CanUserSort=True, restored this round) is stock WPF DataGrid behavior, driven by
+# DataGridColumnHeader's own low-level mouse handling rather than purely the Click routed event, so it
+# cannot be reliably exercised by synthesizing a click here. What this smoke test can and should check
+# is the thing actually at risk from this round's change: that clicking the filter ▾ button (which now
+# marks its own click Handled so the header's class handler never treats it as a sort) does not itself
+# leave a stray sort applied.
+Assert ($ui.View.SortDescriptions.Count -eq 0) 'Clicking a column''s filter button should not itself sort the grid.'
+Assert ($statusColumn.CanUserSort) 'AVD status should still allow header-click sorting alongside its filter button.'
+
 # Fix buttons are enabled from the row's access data, and greyed out where permission is missing.
 $provisioning = $rows | Where-Object { $_.Findings.Id -contains 'VmProvisioningFailed' } | Select-Object -First 1
 $redeploy = $provisioning.Findings.Remediations | Where-Object Id -eq 'RedeployVm'
@@ -80,13 +89,16 @@ Assert (-not $redeploy.Allowed) 'Demo redeploy should be shown without permissio
 # Demo fix run: plan, batches, results window (no Azure calls in demo mode).
 $module = Get-Module AVDHostManager
 $targets = @($rows | Where-Object { $_.Findings.Id -contains 'DrainMode' -or $_.Findings.Id -contains 'AgentUpgradeFailed' })
-& $module {
+$startDemoRun = {
     param($Targets)
     $plan = New-AhmFixPlan -Rows $Targets -Recommended
     $batches = @(Split-AhmPlanIntoBatches -Plan $plan -Settings $script:Ui.Settings)
-    $script:Ui.FixRun = @{ Batches = $batches; Index = 0; Results = [System.Collections.Generic.List[object]]::new(); Options = @{ DryRun = $true }; HostPool = $script:Ui.HostPoolCombo.SelectedItem; Stopped = $null }
-    Start-AhmNextFixBatch
-} $targets
+    $runId = [guid]::NewGuid().ToString()
+    $script:Ui.FixRuns[$runId] = @{ Batches = $batches; Index = 0; Results = [System.Collections.Generic.List[object]]::new(); Options = @{ DryRun = $true }; HostPool = $script:Ui.HostPoolCombo.SelectedItem; Stopped = $null }
+    Start-AhmNextFixBatch -RunId $runId
+    $runId
+}
+$null = & $module $startDemoRun $targets
 $owned = @($window.OwnedWindows)
 Assert ($owned.Count -eq 1) "Expected the results window to open, found $($owned.Count) owned windows."
 if ($owned.Count) {
@@ -97,6 +109,23 @@ if ($owned.Count) {
     # does nothing (IsCancel has no effect on a window shown with .Show(), not .ShowDialog()) is caught.
     $resultsWindow.FindName('CloseButton').RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
     Assert (-not $resultsWindow.IsVisible) 'The Close button on the fix results window did not close it.'
+}
+
+# Running more than one fix without waiting for the first: starting a second, separate run while the
+# first's FixRuns entry is (in a real, non-demo run) still in flight must not touch the first's own
+# state or its window — each run is keyed by its own id, not a single shared field.
+$targetsA = @($rows | Where-Object { $_.Findings.Id -contains 'DrainMode' })
+$targetsB = @($rows | Where-Object { $_.Findings.Id -contains 'VmProvisioningFailed' })
+Assert ($targetsA.Count -gt 0 -and $targetsB.Count -gt 0 -and -not (@($targetsA.VmName) | Where-Object { $_ -in @($targetsB.VmName) })) 'Expected two non-overlapping demo targets for the concurrency check.'
+$null = & $module $startDemoRun $targetsA
+$null = & $module $startDemoRun $targetsB
+$ownedPair = @($window.OwnedWindows)
+Assert ($ownedPair.Count -eq 2) "Starting two fixes without closing the first should leave 2 results windows open, found $($ownedPair.Count)."
+if ($ownedPair.Count -eq 2) {
+    $counts = @($ownedPair | ForEach-Object { @($_.FindName('ResultGrid').ItemsSource).Count } | Sort-Object)
+    $expected = @($targetsA.Count, $targetsB.Count) | Sort-Object
+    Assert ($counts[0] -eq $expected[0] -and $counts[1] -eq $expected[1]) "Expected results windows for $($targetsA.Count) and $($targetsB.Count) hosts, found $($counts -join ', ')."
+    foreach ($w in $ownedPair) { $w.FindName('CloseButton').RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)) }
 }
 
 # Parallel batch path: a dry run of a non-disruptive control-plane fix needs no Azure, so it exercises

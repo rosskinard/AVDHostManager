@@ -274,6 +274,7 @@ function New-AhmHostRows {
             DeepAge         = ''
             DeepCheckText   = 'Not run yet. Use "Deep check…" to look inside the VM (disk, updates, agent, logons, join).'
             DiskText        = ''
+            UptimeText      = ''   # only known from a deep check (os.bootUtc); blank until one has run
             DeepFields      = @()
             Intune          = $null
             IntuneText      = ''

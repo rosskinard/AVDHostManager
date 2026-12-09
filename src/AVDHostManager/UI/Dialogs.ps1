@@ -124,11 +124,11 @@ function Show-AhmConfirmDialog {
           <PasswordBox x:Name="CredPasswordBox" Width="200"/>
         </StackPanel>
       </StackPanel>
-      <CheckBox x:Name="DryRunCheck" IsChecked="True" Margin="0,12,0,0"
-                Content="Dry run: check live state and list what would happen, without changing anything"/>
       <CheckBox x:Name="ForceCheck" Margin="0,6,0,0" Visibility="Collapsed"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-        <Button x:Name="RunButton" IsDefault="True" Padding="14,4" Margin="0,0,8,0"/>
+        <Button x:Name="DryRunButton" Content="Dry run" IsDefault="True" Padding="14,4" Margin="0,0,8,0"
+                ToolTip="Checks live state and lists what would happen, without changing anything"/>
+        <Button x:Name="RunButton" Padding="14,4" Margin="0,0,8,0"/>
         <Button Content="Cancel" IsCancel="True" Padding="14,4"/>
       </StackPanel>
     </StackPanel>
@@ -147,25 +147,21 @@ function Show-AhmConfirmDialog {
         $force.Visibility = 'Visible'
         $force.Content = "Force: message users who have an active session, wait $($Settings.ForceWaitMinutes) minutes, then go ahead"
     }
-    $dryRun = $dialog.FindName('DryRunCheck')
-    $run = $dialog.FindName('RunButton')
-    $dialog.Tag = $hostCount
-    $updateRunText = {
+    $dialog.FindName('RunButton').Content = "Run now — changes $hostCount host(s)"
+    # Two buttons, not one button whose meaning depends on a checkbox someone could leave in either
+    # state without noticing: each one carries its own DryRun value, so there's nothing to misread.
+    $chosen = @{ DryRun = $null }
+    $validate = {
         $w = [System.Windows.Window]::GetWindow($this)
-        $button = $w.FindName('RunButton')
-        $button.Content = if ($w.FindName('DryRunCheck').IsChecked) { 'Run dry run' } else { "Run now — changes $($w.Tag) host(s)" }
+        $panel = $w.FindName('UserPanel')
+        if ($panel.Visibility -eq 'Visible' -and -not $w.FindName('UserBox').Text.Trim()) {
+            $null = [System.Windows.MessageBox]::Show($w, 'Enter the user to assign.', 'AVD Host Manager', 'OK', 'Information')
+            return $false
+        }
+        $true
     }
-    $dryRun.Add_Click($updateRunText)
-    $run.Content = 'Run dry run'
-    $run.Add_Click({
-            $w = [System.Windows.Window]::GetWindow($this)
-            $panel = $w.FindName('UserPanel')
-            if ($panel.Visibility -eq 'Visible' -and -not $w.FindName('UserBox').Text.Trim()) {
-                $null = [System.Windows.MessageBox]::Show($w, 'Enter the user to assign.', 'AVD Host Manager', 'OK', 'Information')
-                return
-            }
-            $w.DialogResult = $true
-        })
+    $dialog.FindName('DryRunButton').Add_Click({ if (& $validate) { $chosen.DryRun = $true; [System.Windows.Window]::GetWindow($this).DialogResult = $true } })
+    $dialog.FindName('RunButton').Add_Click({ if (& $validate) { $chosen.DryRun = $false; [System.Windows.Window]::GetWindow($this).DialogResult = $true } })
     if (-not $dialog.ShowDialog()) { return $null }
 
     $credential = $null
@@ -173,7 +169,7 @@ function Show-AhmConfirmDialog {
     $password = $dialog.FindName('CredPasswordBox').SecurePassword
     if ($needsCredential -and $credUser -and $password.Length) { $credential = [pscredential]::new($credUser, $password.Copy()) }
     @{
-        DryRun     = [bool]$dryRun.IsChecked
+        DryRun     = [bool]$chosen.DryRun
         Force      = [bool]$force.IsChecked
         AssignUser = $dialog.FindName('UserBox').Text.Trim()
         Credential = $credential

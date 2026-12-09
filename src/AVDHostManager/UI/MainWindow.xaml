@@ -166,6 +166,19 @@
                 Background="White" BorderBrush="#DDE1E6" RowHeight="28"
                 CanUserAddRows="False" CanUserDeleteRows="False" EnableRowVirtualization="True"
                 ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True">
+        <DataGrid.Resources>
+          <!-- A selected row's own text colors (DataGridTextColumn.ElementStyle sets Foreground
+               directly, so it is not overridden by selection) stay as set; only the row's own
+               background and the un-colored columns' text need to stay readable against it. The
+               default system highlight (bright blue background, white text) is low-contrast for a
+               dark-on-white palette, both for the colored columns (e.g. red "UpgradeFailed" on bright
+               blue) and the plain ones (anything left white-on-white). A light background with dark
+               text reads well against every color this grid uses, selected or not, focused or not. -->
+          <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#CFE4FA"/>
+          <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#111827"/>
+          <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#E2ECF5"/>
+          <SolidColorBrush x:Key="{x:Static SystemColors.ControlTextBrushKey}" Color="#111827"/>
+        </DataGrid.Resources>
         <DataGrid.Columns>
           <DataGridTemplateColumn Header="State" SortMemberPath="StateRank" Width="104">
             <DataGridTemplateColumn.CellTemplate>
@@ -176,42 +189,45 @@
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <DataGridTextColumn Binding="{Binding VmName}" Width="120" CanUserSort="False">
+          <DataGridTextColumn Binding="{Binding VmName}" Width="120">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="VmName"/><TextBlock Text="VM"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
           <!-- Fixed width, not Width="*": a star column always shrinks to fit the viewport instead of
                overflowing it, which is exactly what suppresses the DataGrid's horizontal scrollbar. -->
-          <DataGridTextColumn Binding="{Binding IssueSummary}" Width="320" CanUserSort="False">
+          <DataGridTextColumn Binding="{Binding IssueSummary}" Width="320">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="IssueSummary"/><TextBlock Text="Issues"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding AssignedUser}" Width="190" CanUserSort="False">
+          <DataGridTextColumn Binding="{Binding AssignedUser}" Width="190">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="AssignedUser"/><TextBlock Text="Assigned user"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding Status}" Width="130" CanUserSort="False" ElementStyle="{StaticResource AvdStatusText}">
+          <DataGridTextColumn Binding="{Binding Status}" Width="130" ElementStyle="{StaticResource AvdStatusText}">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="Status"/><TextBlock Text="AVD status"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding PowerStateLabel}" Width="90" CanUserSort="False" ElementStyle="{StaticResource PowerText}">
+          <DataGridTextColumn Binding="{Binding PowerStateLabel}" Width="90" ElementStyle="{StaticResource PowerText}">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="PowerStateLabel"/><TextBlock Text="Power"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding SessionSummary}" Width="150" CanUserSort="False" ElementStyle="{StaticResource SessionText}">
+          <DataGridTextColumn Binding="{Binding SessionSummary}" Width="150" ElementStyle="{StaticResource SessionText}">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="SessionSummary"/><TextBlock Text="Sessions"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding Drain}" Width="52" CanUserSort="False">
+          <DataGridTextColumn Binding="{Binding Drain}" Width="52">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="Drain"/><TextBlock Text="Drain"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding DiskText}" Width="86" CanUserSort="False">
+          <DataGridTextColumn Binding="{Binding DiskText}" Width="86">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="DiskText"/><TextBlock Text="C: free"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding DeepAge}" Width="90" CanUserSort="False">
+          <DataGridTextColumn Binding="{Binding UptimeText}" Width="80">
+            <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="UptimeText"/><TextBlock Text="Uptime"/></DockPanel></DataGridTextColumn.Header>
+          </DataGridTextColumn>
+          <DataGridTextColumn Binding="{Binding DeepAge}" Width="90">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="DeepAge"/><TextBlock Text="Deep check"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding IntuneText}" Width="130" CanUserSort="False">
+          <DataGridTextColumn Binding="{Binding IntuneText}" Width="130">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="IntuneText"/><TextBlock Text="Intune"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding ConnectionText}" Width="110" CanUserSort="False">
+          <DataGridTextColumn Binding="{Binding ConnectionText}" Width="110">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="ConnectionText"/><TextBlock Text="Last connection"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding AgentVersion}" Width="110" CanUserSort="False">
+          <DataGridTextColumn Binding="{Binding AgentVersion}" Width="110">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="AgentVersion"/><TextBlock Text="Agent"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
         </DataGrid.Columns>

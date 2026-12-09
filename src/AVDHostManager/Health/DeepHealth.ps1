@@ -399,6 +399,18 @@ function Format-AhmAge {
     "$([math]::Floor($Age.TotalDays)) days ago"
 }
 
+function Format-AhmUptime {
+    <#
+    .SYNOPSIS
+    How long the VM has been up since its last boot, as shown in the grid's Uptime column.
+    #>
+    param([timespan] $Uptime)
+    if ($Uptime.TotalMinutes -lt 1) { return 'just booted' }
+    if ($Uptime.TotalHours -lt 1) { return "$([math]::Floor($Uptime.TotalMinutes))m" }
+    if ($Uptime.TotalDays -lt 1) { return "$([math]::Floor($Uptime.TotalHours))h $([math]::Floor($Uptime.TotalMinutes % 60))m" }
+    "$([math]::Floor($Uptime.TotalDays))d $([math]::Floor($Uptime.TotalHours % 24))h"
+}
+
 function Get-AhmDeepField {
     param($Deep, [datetime] $Now)
     $fields = [System.Collections.Generic.List[object]]::new()
@@ -495,6 +507,8 @@ function Add-AhmDeepResult {
         $row.DeepAge = Format-AhmAge $age
         $row.DeepFresh = $deep.Outcome -eq 'Checked' -and $age.TotalHours -lt $staleHours
         $row.DiskText = if ($deep.Data.disk.sizeGB) { "$([math]::Round([double]$deep.Data.disk.freeGB)) GB ($([math]::Round(100 * $deep.Data.disk.freeGB / $deep.Data.disk.sizeGB))%)" } else { '' }
+        $boot = ConvertTo-AhmUtc $deep.Data.os.bootUtc
+        $row.UptimeText = if ($boot) { Format-AhmUptime ($Now - $boot) } else { '' }
         $when = "$($deep.CheckedAt.ToLocalTime().ToString('g')) ($($row.DeepAge))"
         $row.DeepCheckText = switch ($deep.Outcome) {
             'Checked' { if ($row.DeepFresh) { "Checked $when." } else { "Checked $when — older than $staleHours hours, run it again." } }

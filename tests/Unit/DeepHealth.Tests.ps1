@@ -153,6 +153,7 @@ Describe 'Add-AhmDeepResult' {
         $rows[0].State | Should -Be 'Ready'
         $rows[0].DeepFresh | Should -BeTrue
         $rows[0].DiskText | Should -Be '60 GB (47%)'
+        $rows[0].UptimeText | Should -Be '3d 4h'
         ($rows[0].DeepFields | Where-Object Label -eq 'Join').Value | Should -Match 'AD DS \(corp.example\) \+ Entra ID; secure channel OK'
     }
 
@@ -167,6 +168,7 @@ Describe 'Add-AhmDeepResult' {
         $rows[0].DeepCheckText | Should -Match 'older than 24 hours'
         $rows[1].DeepCheckText | Should -Match '^Not run: The VM is deallocated'
         $rows[2].DeepCheckText | Should -Match '^Not run yet'
+        $rows[2].UptimeText | Should -BeNullOrEmpty -Because 'uptime is only known from a deep check'
     }
 
     It 'turns a deep problem into the row state and summary' {
@@ -393,5 +395,12 @@ Describe 'Remote scripts' {
         $data.os.version | Should -Match '^10\.0\.\d+\.\d+$'
         $null -ne $data.agent | Should -BeTrue
         $null -ne $data.join | Should -BeTrue
+        # This machine's own ProductName says "Windows 10 ..." despite running a build well past
+        # 22000 (confirmed: Get-ItemProperty ...CurrentVersion), the exact real-world case the build
+        # number + DisplayVersion correction exists for. If it ever reports "Windows 10" again, the
+        # correction broke.
+        [int]($data.os.version -split '\.')[2] | Should -BeGreaterOrEqual 22000
+        $data.os.name | Should -Match '^Windows 11\b'
+        $data.os.name | Should -Match '\d{2}H[12]$'
     }
 }
