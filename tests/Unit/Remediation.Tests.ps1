@@ -26,6 +26,11 @@ BeforeAll {
             if ($Method -eq 'GET' -and $target -like '*runCommands*expand=instanceView*') {
                 return New-Response -Body @{ properties = @{ instanceView = @{ executionState = 'Succeeded'; exitCode = 0; output = $global:AhmScriptOutput; error = '' } } }
             }
+            # A power action actually moves the mocked power state, so the "read the VM back after
+            # acting" verification in Remediation.ps1 has something real to check against.
+            if ($Method -eq 'POST' -and $target -match '/(start|restart|deallocate|powerOff)\?') {
+                $global:AhmPower = switch ($Matches[1]) { 'start' { 'running' }; 'restart' { 'running' }; 'deallocate' { 'deallocated' }; 'powerOff' { 'stopped' } }
+            }
             New-Response -Code 200
         }
     }
@@ -95,6 +100,22 @@ Describe 'Invoke-AhmRemediation' {
         @($global:AhmCalls | Where-Object { $_ -like 'POST*/deallocate?*' }).Count | Should -Be 1
     }
 
+    It 'fails Stop VM when Azure reports the deallocate as done but the VM is still running' {
+        # The deallocate call itself "succeeds" (HTTP 200, as always in this mock), but the power
+        # state read back afterward never actually moves off 'running' - the real-world case this
+        # after-action check exists to catch.
+        Mock -ModuleName AVDHostManager Invoke-AzRestMethod {
+            $target = if ($Path) { $Path } else { $Uri }
+            if ($Method -eq 'GET' -and $target -like '*expand=instanceView*') {
+                return [pscustomobject]@{ StatusCode = 200; Content = (@{ location = 'eastus'; properties = @{ instanceView = @{ statuses = @(@{ code = 'PowerState/running' }) } } } | ConvertTo-Json -Depth 10 -Compress); Headers = @{} }
+            }
+            [pscustomobject]@{ StatusCode = 200; Content = ''; Headers = @{} }
+        }
+        $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId StopVm -HostPool $script:Pool -Settings $script:Settings
+        $result.Outcome | Should -Be 'Failed'
+        $result.Message | Should -Match 'now shows running, not deallocated'
+    }
+
     It 'skips Stop VM when the VM is already off' {
         Set-ArmMock -PowerState 'deallocated'
         $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId StopVm -HostPool $script:Pool -Settings $script:Settings
@@ -108,6 +129,14 @@ Describe 'Invoke-AhmRemediation' {
         $result.Outcome | Should -Be 'Skipped'
         $result.Message | Should -Match 'active session'
         @($global:AhmCalls | Where-Object { $_ -like 'POST*deallocate*' }).Count | Should -Be 0
+    }
+
+    It 'restarts agent services silently even with an active session, since it does not disconnect the user' {
+        Mock -ModuleName AVDHostManager Get-AzWvdUserSession { [pscustomobject]@{ Name = 'hp-test/vm-001.corp.example/1'; UserPrincipalName = 'alice@contoso.example'; SessionState = 'Active' } }
+        $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId RestartAgentServices -HostPool $script:Pool -Settings $script:Settings
+        $result.Outcome | Should -Be 'Succeeded'
+        Should -Invoke -ModuleName AVDHostManager Send-AzWvdUserSessionMessage -Times 0
+        Should -Invoke -ModuleName AVDHostManager Get-AzWvdUserSession -Times 0   # not disruptive: never even checks for a session
     }
 
     It 'starts a deallocated VM for a Run Command and deallocates it afterwards' {

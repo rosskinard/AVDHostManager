@@ -13,6 +13,67 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-09 — Work laptop — **Second round of real-use feedback: grid UX, Windows Update detail,
+  two new remediations.** None of this re-verified against real Azure yet (mocked Pester suite + WPF
+  smoke test only: 230 tests + smoke test pass).
+  1. **Multi-select already worked** (`SelectionMode="Extended"`, Fix selected/Deep check already use
+     `SelectedItems`) — nothing to build there, just confirmed.
+  2. **Horizontal scroll was missing** because the "Issues" column used `Width="*"`: a WPF DataGrid
+     star column always shrinks to fit the viewport instead of overflowing it, which suppresses the
+     horizontal scrollbar regardless of `ScrollViewer.HorizontalScrollBarVisibility`. Fixed by making
+     Issues a fixed width (320) and setting `HorizontalScrollBarVisibility="Auto"` explicitly.
+  3. **Column filters**: every grid column header now has a ▾ button opening a shared popup listing
+     that column's distinct values (checkboxes, Select all, Apply/Clear), AND-ed with the search box
+     and the state filter. `New-AhmFixPlan` falls back to a row's `PowerActions` when no finding offers
+     the requested remediation — the same mechanism the Power buttons from last round needed, now
+     shared. Gotcha worth remembering if this pattern comes up again: `DataGridColumnHeader` is itself
+     a `ButtonBase`, so a nested button's Click bubbles into it first; its own class handler marks the
+     event `Handled` as part of its own sort bookkeeping even with `CanUserSort="False"`, so a handler
+     registered higher up needs `AddHandler(..., $true)` (handledEventsToo) to see it at all — and by
+     then `RoutedEventArgs.Source` has been rewritten to the ancestor's own identity, so use
+     `OriginalSource` (never rewritten) to find out what was actually clicked.
+  4. **AVD status / Power / Sessions columns are colorized** (green/amber/red by value) and the Sessions
+     column always leads with the count ("0", "1 (Active)", "2 (Active, Disconnected)").
+  5. **Hibernation's exact detection is still unverified** (see the Slice-8-adjacent entry below it);
+     everything else in this round is independent of that.
+  6. **Heartbeat threshold raised 30 min → 24 h** (`Thresholds.HeartbeatStaleMinutes`).
+  7. **`RestartAgentServices` no longer waits for Force on an active session**: restarting the AVD agent
+     services does not log the user off or drop their session, so `Disruptive` was dropped to `$false`
+     and it now just runs. If real-world testing ever shows a user actually getting disconnected by
+     this, that is a safety-rule regression — report it immediately, don't just note it.
+  8. **VM power actions (Start/Stop/Restart/Reapply/Redeploy) now read the VM back afterward** and fail
+     the remediation if it is not in the expected state, rather than trusting the ARM operation's own
+     "succeeded". `Get-AhmVmLiveState` also returns `ProvisioningState` now (Reapply checks that; the
+     others check `PowerState`).
+  9. **Design change — latest AVD agent version.** `Get-AhmLatestAgentVersion` (new
+     `AgentVersion/AgentVersion.ps1`) scrapes the dedicated "Latest available versions" table on
+     Microsoft's `whats-new-agent` docs page (`<td>Production</td><td>1.0.x.y</td>`, confirmed against
+     the live page while building this) once per launch, off the UI thread, outside the shared job
+     queue (so it can never delay Sign in/Refresh). When it succeeds, a host behind that version gets
+     `AgentUpdateAvailable` (Info) instead of the pool-relative `AgentVersionBehind`, with the same
+     `ReinstallAgent` mechanics under a new id, `UpgradeAgent`, so the button reads "Upgrade agent".
+     Fails safe on anything (no internet, page structure changes): falls back to the pool-relative
+     check, confirmed by deliberately pointing it at a bad URL. **Next on the work laptop:** turn
+     `Settings.AgentDownload.VersionCheckEnabled` off if this machine has no path to
+     learn.microsoft.com; otherwise just confirm the status line/row text reads sensibly once a real
+     pool has a host genuinely behind Microsoft's current release.
+  10. **Design change — Windows Update detail and a direct install.** The deep check's update-history
+      read now reports each recent failure as structured fields (KB number parsed from the title,
+      name, hex HRESULT, and an OS-derived description via
+      `[Runtime.InteropServices.Marshal]::GetExceptionForHR`) instead of one pre-joined string, and
+      separately counts updates that are pending but not failing (`IsInstalled=0 and IsHidden=0`,
+      `Online=$false` so this local-only check cannot be held up by a live catalog scan) as a new Info
+      finding, `UpdatesPending`. New remediation `InstallWindowsUpdates`
+      (`RemoteScripts/Install-WindowsUpdates.ps1`): searches Windows Update **online** this time,
+      downloads and installs, reports whether a restart is needed, never restarts the VM itself. Kept
+      `Disruptive = $true` on purpose — unlike `RestartAgentServices`, there is no confident basis for
+      assuming an update install never affects an active session, so it still asks for Force. This
+      bypasses whatever Intune/WSUS deployment-ring timing otherwise applies; the person chose this
+      over extending Intune Sync, aware of that trade-off. **Next on the work laptop — test pool only,
+      one host, approved in chat first:** confirm the WUA COM calls actually work running as SYSTEM
+      through Run Command (untested outside Pester mocks), that `rebootRequired` is accurate, and that
+      a genuinely up-to-date VM reports "No pending updates were found" rather than erroring.
+
 - 2026-12-09 — Work laptop — **Fixes from the first round of real use**, none yet re-verified against
   real Azure (mocked Pester suite + WPF smoke test only: 221 tests + smoke test pass). Two of these are
   design changes (Q36 would normally send them to the Mac side as a proposal); the person asked for them

@@ -113,7 +113,11 @@ function New-AhmDemoSnapshot {
         DiskCritical       = @{ Data = @{ disk = @{ sizeGB = 127.4; freeGB = 4.1 } } }
         DiskLow            = @{ Data = @{ disk = @{ sizeGB = 127.4; freeGB = 17.6 } } }
         PendingReboot      = @{ Data = @{ reboot = @{ pending = $true; reasons = @('Windows Update', 'Component servicing') } } }
-        UpdatesFailing     = @{ Data = @{ updates = @{ lastInstallUtc = $Now.AddDays(-41).ToString('o'); failed = 2; failures = @('2026-11 Cumulative Update for Windows 11 (0x80070643)', 'Microsoft Edge Update (0x80240022)') } } }
+        UpdatesFailing     = @{ Data = @{ updates = @{ lastInstallUtc = $Now.AddDays(-41).ToString('o'); failed = 2; failures = @(
+                    @{ kb = 'KB5012599'; name = '2026-11 Cumulative Update for Windows 11'; hresult = '0x80070643'; description = 'Windows Update encountered an unknown error.' }
+                    @{ kb = ''; name = 'Microsoft Edge Update'; hresult = '0x80240022'; description = 'Operation did not complete because there is no logon session.' }
+                ) } } }
+        UpdatesPending     = @{ Data = @{ updates = @{ pending = 3 } } }
         OsBuildBehind      = @{ Data = @{ os = @{ version = '10.0.26100.4061' } } }
         IntuneNotEnrolled  = @{ Data = @{ intune = @{ enrolled = $false; ime = 'Missing' } } }
         IntuneAgentStopped = @{ Data = @{ intune = @{ enrolled = $true; ime = 'Stopped' } } }

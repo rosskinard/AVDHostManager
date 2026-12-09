@@ -44,6 +44,34 @@ $visible = @($ui.View | ForEach-Object { $_ })
 Assert ($visible.Count -eq 1) "Search for a user should find 1 host, found $($visible.Count)."
 $ui.SearchBox.Text = ''
 
+# Column filters: click a header's ▾, uncheck a value, Apply — the grid should filter to it, and the
+# button should show its active glyph. This drives the real popup, not just the row data underneath.
+$statusColumn = $ui.HostGrid.Columns | Where-Object { @($_.Header.Children | Where-Object { $_ -is [System.Windows.Controls.Button] -and $_.Tag -eq 'Status' }) } | Select-Object -First 1
+$statusButton = @($statusColumn.Header.Children | Where-Object { $_ -is [System.Windows.Controls.Button] -and $_.Tag -eq 'Status' })[0]
+Assert ($null -ne $statusButton) "Expected to find the AVD status column's filter button."
+if ($statusButton) {
+    $statusButton.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    Assert ($ui.FilterPopup.IsOpen) 'Filter popup did not open.'
+    $values = @($ui.FilterValueList.ItemsSource)
+    Assert ($values.Count -gt 1) "Expected several distinct AVD status values in the popup, found $($values.Count)."
+    $availableItem = $values | Where-Object Value -eq 'Available'
+    Assert ($null -ne $availableItem) "Expected 'Available' among the AVD status values."
+    if ($availableItem) { $availableItem.Checked = $false }
+    $ui.FilterApplyButton.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    $window.UpdateLayout()
+    Assert (-not $ui.FilterPopup.IsOpen) 'Apply should close the popup.'
+    $filtered = @($ui.View | ForEach-Object { $_ })
+    Assert (-not ($filtered | Where-Object Status -eq 'Available')) 'Unchecking Available should hide those rows.'
+    Assert ($filtered.Count -lt $rows.Count) "Filtered view ($($filtered.Count)) should show fewer rows than the full set ($($rows.Count))."
+    Assert ($statusButton.Content -eq '▾●') "Filter button should show its active glyph, shows '$($statusButton.Content)'."
+    # Clear it so later assertions see every row again.
+    $statusButton.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    $ui.FilterClearButton.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    $window.UpdateLayout()
+    Assert (@($ui.View | ForEach-Object { $_ }).Count -eq $rows.Count) 'Clearing the filter should show every row again.'
+    Assert ($statusButton.Content -eq '▾') "Filter button should drop its active glyph after clearing, shows '$($statusButton.Content)'."
+}
+
 # Fix buttons are enabled from the row's access data, and greyed out where permission is missing.
 $provisioning = $rows | Where-Object { $_.Findings.Id -contains 'VmProvisioningFailed' } | Select-Object -First 1
 $redeploy = $provisioning.Findings.Remediations | Where-Object Id -eq 'RedeployVm'

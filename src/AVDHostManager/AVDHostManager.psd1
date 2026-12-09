@@ -31,6 +31,7 @@
         'Get-AhmSubscription'
         'Get-AhmHostPool'
         'Get-AhmPoolSnapshot'
+        'Get-AhmLatestAgentVersion'
         'Get-AhmQuickFinding'
         'Get-AhmPowerActions'
         'New-AhmHostRows'

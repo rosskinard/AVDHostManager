@@ -123,15 +123,18 @@ function Invoke-AhmVmAction {
 function Get-AhmVmLiveState {
     <#
     .SYNOPSIS
-    Power state and location straight from the VM (Resource Graph can lag by minutes).
+    Power state, provisioning state and location straight from the VM (Resource Graph can lag by
+    minutes). Used both before a VM-kind remediation (to check it applies) and after one (to verify
+    it actually did what it set out to do, rather than trusting the ARM operation's own "succeeded").
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string] $VmResourceId)
     $vm = Invoke-AhmArm -Method GET -Path "$($VmResourceId)?`$expand=instanceView&api-version=$script:AhmComputeApiVersion"
     $code = @($vm.properties.instanceView.statuses | Where-Object { $_.code -like 'PowerState/*' })[0].code
     [pscustomobject]@{
-        PowerState = if ($code) { $code -replace '^PowerState/', '' } else { 'unknown' }
-        Location   = [string]$vm.location
+        PowerState        = if ($code) { $code -replace '^PowerState/', '' } else { 'unknown' }
+        ProvisioningState = [string]$vm.properties.provisioningState
+        Location          = [string]$vm.location
     }
 }
 

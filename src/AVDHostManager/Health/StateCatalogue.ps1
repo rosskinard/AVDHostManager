@@ -11,6 +11,7 @@ $script:AhmStateCatalogue = @{
     AgentUpgradeFailed      = @{ Severity = 'Critical'; Title = 'Agent update failed'; Remediations = @('ReinstallAgent', 'ReRegisterHost') }
     AgentUpgradeStuck       = @{ Severity = 'Critical'; Title = 'Agent update stuck'; Remediations = @('RestartAgentServices', 'ReinstallAgent', 'ReRegisterHost') }
     AgentVersionBehind      = @{ Severity = 'Info'; Title = 'Agent older than the rest of the pool'; Remediations = @('ReinstallAgent') }
+    AgentUpdateAvailable    = @{ Severity = 'Info'; Title = 'Newer agent version available'; Remediations = @('UpgradeAgent') }
     SxSListenerNotReady     = @{ Severity = 'Critical'; Title = 'SxS stack listener not ready'; Remediations = @('ReinstallSxS', 'RestartVm') }
     DomainJoin              = @{ Severity = 'Critical'; Title = 'Domain join problem'; Remediations = @('RepairDomainJoin') }
     MultipleSessions        = @{ Severity = 'Critical'; Title = 'More than one session'; Remediations = @('LogOffSession', 'RemoveSession') }
@@ -28,7 +29,8 @@ $script:AhmStateCatalogue = @{
     DiskCritical            = @{ Severity = 'Critical'; Title = 'C: almost full'; Remediations = @('CleanDisk') }
     DiskLow                 = @{ Severity = 'Warning'; Title = 'C: low on space'; Remediations = @('CleanDisk') }
     PendingReboot           = @{ Severity = 'Warning'; Title = 'Restart pending'; Remediations = @('RestartVm') }
-    UpdatesFailing          = @{ Severity = 'Warning'; Title = 'Windows updates failing'; Remediations = @('SyncIntune', 'RestartVm') }
+    UpdatesFailing          = @{ Severity = 'Warning'; Title = 'Windows updates failing'; Remediations = @('InstallWindowsUpdates', 'SyncIntune', 'RestartVm') }
+    UpdatesPending          = @{ Severity = 'Warning'; Title = 'Windows updates available'; Remediations = @('InstallWindowsUpdates', 'SyncIntune') }
     OsBuildBehind           = @{ Severity = 'Info'; Title = 'Windows build older than the rest of the pool'; Remediations = @('SyncIntune', 'RestartVm') }
     IntuneNotEnrolled       = @{ Severity = 'Info'; Title = 'Not enrolled in Intune'; Remediations = @() }
     IntuneAgentStopped      = @{ Severity = 'Warning'; Title = 'Intune Management Extension not running'; Remediations = @('SyncIntune') }

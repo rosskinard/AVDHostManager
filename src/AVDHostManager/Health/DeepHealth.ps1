@@ -327,8 +327,17 @@ function Get-AhmDeepFinding {
         & $add 'PendingReboot' "Windows is waiting for a restart ($why).$up"
     }
     if ([int]$data.updates.failed -gt 0) {
-        $list = (@($data.updates.failures) | Where-Object { $_ }) -join '; '
+        # Each failure as "KB12345 Name of the update — 0xHRESULT: description", so the operator sees
+        # which update, by number and name, and why, without opening the VM.
+        $list = (@($data.updates.failures) | Where-Object { $_ } | ForEach-Object {
+                $kb = if ($_.kb) { "$($_.kb) " } else { '' }
+                $why = if ($_.description) { ": $(([string]$_.description).TrimEnd('.'))" } else { '' }
+                "$kb$($_.name) — $($_.hresult)$why"
+            }) -join '; '
         & $add 'UpdatesFailing' "$($data.updates.failed) update(s) failed in the last 30 days and have not installed since: $list."
+    }
+    if ([int]$data.updates.pending -gt 0) {
+        & $add 'UpdatesPending' "$($data.updates.pending) update(s) are available but not yet installed."
     }
     $osVersion = $null
     if ($PoolOsVersion -and [version]::TryParse([string]$data.os.version, [ref]$osVersion) -and $osVersion -lt $PoolOsVersion) {

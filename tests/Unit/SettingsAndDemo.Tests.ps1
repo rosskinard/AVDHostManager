@@ -53,6 +53,7 @@ Describe 'New-AhmDemoSnapshot' {
         $catalogue = InModuleScope AVDHostManager { $script:AhmStateCatalogue.Keys }
         foreach ($id in $catalogue) {
             if ($id -eq 'HeartbeatStale') { continue }  # needs a real clock gap; covered by unit tests
+            if ($id -eq 'AgentUpdateAvailable') { continue }  # needs Microsoft's real current release; covered by unit tests
             $ids | Should -Contain $id -Because "the demo should show $id"
         }
     }

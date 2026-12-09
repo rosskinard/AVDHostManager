@@ -30,6 +30,53 @@
       <Setter Property="Margin" Value="0,14,0,6"/>
       <Setter Property="Foreground" Value="#111827"/>
     </Style>
+    <!-- Grid cell text colors: same hue family as the State/Severity badges above, darkened for
+         readable text on white rather than a pastel background. -->
+    <Style x:Key="AvdStatusText" TargetType="TextBlock">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Status}" Value="Available"><Setter Property="Foreground" Value="#1E7E34"/></DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="Upgrading"><Setter Property="Foreground" Value="#B45309"/></DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="NeedsAssistance"><Setter Property="Foreground" Value="#B45309"/></DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="Shutdown"><Setter Property="Foreground" Value="#6B7280"/></DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="UpgradeFailed"><Setter Property="Foreground" Value="#B91C1C"/></DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="SxSStackListenerNotReady"><Setter Property="Foreground" Value="#B91C1C"/></DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="NotJoinedToDomain"><Setter Property="Foreground" Value="#B91C1C"/></DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="DomainTrustRelationshipLost"><Setter Property="Foreground" Value="#B91C1C"/></DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="Unavailable"><Setter Property="Foreground" Value="#B91C1C"/></DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="NoHeartbeat"><Setter Property="Foreground" Value="#B91C1C"/></DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="Disconnected"><Setter Property="Foreground" Value="#B91C1C"/></DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="Unknown"><Setter Property="Foreground" Value="#B91C1C"/></DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="PowerText" TargetType="TextBlock">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding PowerStateLabel}" Value="running"><Setter Property="Foreground" Value="#1E7E34"/></DataTrigger>
+        <DataTrigger Binding="{Binding PowerStateLabel}" Value="hibernated"><Setter Property="Foreground" Value="#1D4ED8"/></DataTrigger>
+        <DataTrigger Binding="{Binding PowerStateLabel}" Value="deallocated"><Setter Property="Foreground" Value="#6B7280"/></DataTrigger>
+        <DataTrigger Binding="{Binding PowerStateLabel}" Value="stopped"><Setter Property="Foreground" Value="#B45309"/></DataTrigger>
+        <DataTrigger Binding="{Binding PowerStateLabel}" Value="missing"><Setter Property="Foreground" Value="#B91C1C"/></DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="SessionText" TargetType="TextBlock">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding WorstSessionState}" Value="Active"><Setter Property="Foreground" Value="#1E7E34"/></DataTrigger>
+        <DataTrigger Binding="{Binding WorstSessionState}" Value="Disconnected"><Setter Property="Foreground" Value="#B45309"/></DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <!-- Column filter: the little ▾ button in a header. Tag names the row property it filters on;
+         one Click handler on the DataGrid (code-behind) opens FilterPopup for whichever button fired. -->
+    <Style x:Key="FilterHeaderButton" TargetType="Button">
+      <Setter Property="DockPanel.Dock" Value="Right"/>
+      <Setter Property="FontSize" Value="9"/>
+      <Setter Property="Padding" Value="3,0"/>
+      <Setter Property="Margin" Value="4,0,0,0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="#6B7280"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Content" Value="▾"/>
+      <Setter Property="ToolTip" Value="Filter this column"/>
+    </Style>
     <Style x:Key="HeaderButton" TargetType="Button">
       <Setter Property="Padding" Value="12,4"/>
       <Setter Property="Margin" Value="6,0,0,0"/>
@@ -117,7 +164,8 @@
                 SelectionMode="Extended" SelectionUnit="FullRow" HeadersVisibility="Column"
                 GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EEF0F3"
                 Background="White" BorderBrush="#DDE1E6" RowHeight="28"
-                CanUserAddRows="False" CanUserDeleteRows="False" EnableRowVirtualization="True">
+                CanUserAddRows="False" CanUserDeleteRows="False" EnableRowVirtualization="True"
+                ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True">
         <DataGrid.Columns>
           <DataGridTemplateColumn Header="State" SortMemberPath="StateRank" Width="104">
             <DataGridTemplateColumn.CellTemplate>
@@ -128,18 +176,44 @@
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <DataGridTextColumn Header="VM" Binding="{Binding VmName}" Width="120"/>
-          <DataGridTextColumn Header="Issues" Binding="{Binding IssueSummary}" Width="*" MinWidth="240"/>
-          <DataGridTextColumn Header="Assigned user" Binding="{Binding AssignedUser}" Width="190"/>
-          <DataGridTextColumn Header="AVD status" Binding="{Binding Status}" Width="130"/>
-          <DataGridTextColumn Header="Power" Binding="{Binding PowerStateLabel}" Width="90"/>
-          <DataGridTextColumn Header="Sessions" Binding="{Binding SessionSummary}" Width="100"/>
-          <DataGridTextColumn Header="Drain" Binding="{Binding Drain}" Width="52"/>
-          <DataGridTextColumn Header="C: free" Binding="{Binding DiskText}" Width="86"/>
-          <DataGridTextColumn Header="Deep check" Binding="{Binding DeepAge}" Width="90"/>
-          <DataGridTextColumn Header="Intune" Binding="{Binding IntuneText}" Width="130"/>
-          <DataGridTextColumn Header="Last connection" Binding="{Binding ConnectionText}" Width="110"/>
-          <DataGridTextColumn Header="Agent" Binding="{Binding AgentVersion}" Width="110"/>
+          <DataGridTextColumn Binding="{Binding VmName}" Width="120" CanUserSort="False">
+            <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="VmName"/><TextBlock Text="VM"/></DockPanel></DataGridTextColumn.Header>
+          </DataGridTextColumn>
+          <!-- Fixed width, not Width="*": a star column always shrinks to fit the viewport instead of
+               overflowing it, which is exactly what suppresses the DataGrid's horizontal scrollbar. -->
+          <DataGridTextColumn Binding="{Binding IssueSummary}" Width="320" CanUserSort="False">
+            <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="IssueSummary"/><TextBlock Text="Issues"/></DockPanel></DataGridTextColumn.Header>
+          </DataGridTextColumn>
+          <DataGridTextColumn Binding="{Binding AssignedUser}" Width="190" CanUserSort="False">
+            <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="AssignedUser"/><TextBlock Text="Assigned user"/></DockPanel></DataGridTextColumn.Header>
+          </DataGridTextColumn>
+          <DataGridTextColumn Binding="{Binding Status}" Width="130" CanUserSort="False" ElementStyle="{StaticResource AvdStatusText}">
+            <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="Status"/><TextBlock Text="AVD status"/></DockPanel></DataGridTextColumn.Header>
+          </DataGridTextColumn>
+          <DataGridTextColumn Binding="{Binding PowerStateLabel}" Width="90" CanUserSort="False" ElementStyle="{StaticResource PowerText}">
+            <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="PowerStateLabel"/><TextBlock Text="Power"/></DockPanel></DataGridTextColumn.Header>
+          </DataGridTextColumn>
+          <DataGridTextColumn Binding="{Binding SessionSummary}" Width="150" CanUserSort="False" ElementStyle="{StaticResource SessionText}">
+            <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="SessionSummary"/><TextBlock Text="Sessions"/></DockPanel></DataGridTextColumn.Header>
+          </DataGridTextColumn>
+          <DataGridTextColumn Binding="{Binding Drain}" Width="52" CanUserSort="False">
+            <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="Drain"/><TextBlock Text="Drain"/></DockPanel></DataGridTextColumn.Header>
+          </DataGridTextColumn>
+          <DataGridTextColumn Binding="{Binding DiskText}" Width="86" CanUserSort="False">
+            <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="DiskText"/><TextBlock Text="C: free"/></DockPanel></DataGridTextColumn.Header>
+          </DataGridTextColumn>
+          <DataGridTextColumn Binding="{Binding DeepAge}" Width="90" CanUserSort="False">
+            <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="DeepAge"/><TextBlock Text="Deep check"/></DockPanel></DataGridTextColumn.Header>
+          </DataGridTextColumn>
+          <DataGridTextColumn Binding="{Binding IntuneText}" Width="130" CanUserSort="False">
+            <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="IntuneText"/><TextBlock Text="Intune"/></DockPanel></DataGridTextColumn.Header>
+          </DataGridTextColumn>
+          <DataGridTextColumn Binding="{Binding ConnectionText}" Width="110" CanUserSort="False">
+            <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="ConnectionText"/><TextBlock Text="Last connection"/></DockPanel></DataGridTextColumn.Header>
+          </DataGridTextColumn>
+          <DataGridTextColumn Binding="{Binding AgentVersion}" Width="110" CanUserSort="False">
+            <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="AgentVersion"/><TextBlock Text="Agent"/></DockPanel></DataGridTextColumn.Header>
+          </DataGridTextColumn>
         </DataGrid.Columns>
       </DataGrid>
 
@@ -281,6 +355,33 @@
         </ScrollViewer>
       </Border>
     </Grid>
+
+    <!-- Column filter popup: one shared instance, repositioned and refilled for whichever column
+         header's ▾ button was clicked (FilterHeaderButton.Tag names the row property). -->
+    <Popup x:Name="FilterPopup" StaysOpen="False" Placement="Bottom" AllowsTransparency="True">
+      <Border Background="White" BorderBrush="#A9B0BC" BorderThickness="1" Padding="10" MinWidth="200" MaxWidth="320">
+        <Border.Effect>
+          <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.25"/>
+        </Border.Effect>
+        <DockPanel>
+          <TextBlock x:Name="FilterTitleText" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="0,0,0,6"/>
+          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button x:Name="FilterClearButton" Content="Clear filter" Padding="8,2" Margin="0,0,6,0"/>
+            <Button x:Name="FilterApplyButton" Content="Apply" Padding="10,2" IsDefault="True"/>
+          </StackPanel>
+          <CheckBox x:Name="FilterSelectAllCheck" DockPanel.Dock="Top" Content="(Select all)" Margin="0,0,0,4" FontWeight="SemiBold"/>
+          <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+            <ListBox x:Name="FilterValueList" BorderThickness="0">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <CheckBox Content="{Binding Display}" IsChecked="{Binding Checked, Mode=TwoWay}"/>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+    </Popup>
 
     <!-- Status bar -->
     <Border Grid.Row="4" Background="White" BorderBrush="#DDE1E6" BorderThickness="0,1,0,0" Padding="14,5">

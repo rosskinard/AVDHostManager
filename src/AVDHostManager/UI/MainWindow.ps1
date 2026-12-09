@@ -5,7 +5,8 @@ $script:AhmControlNames = @(
     'AccountText', 'DeviceCodeCheck', 'SignInButton', 'TenantButton',
     'HostPoolCombo', 'ShowPooledCheck', 'RefreshButton', 'AutoRefreshCheck', 'SearchBox', 'StateFilterCombo', 'FindUserButton', 'DeepCheckButton', 'FixButton', 'ExportButton', 'AgentUpdateButton', 'IntuneButton', 'AuditButton',
     'TotalText', 'CriticalText', 'WarningText', 'OkText', 'SnapshotText',
-    'HostGrid', 'DetailEmptyText', 'DetailContent', 'BusyBar', 'StatusText', 'ElapsedText'
+    'HostGrid', 'DetailEmptyText', 'DetailContent', 'BusyBar', 'StatusText', 'ElapsedText',
+    'FilterPopup', 'FilterTitleText', 'FilterClearButton', 'FilterApplyButton', 'FilterSelectAllCheck', 'FilterValueList'
 )
 
 function Initialize-AhmWpf {
@@ -41,6 +42,12 @@ function New-AhmMainWindow {
         AgentUpdate  = $null
         AgentUpdatePool = $null
         DemoAgentUpdate = $null
+        ColumnFilters = @{}   # row-property name -> HashSet of values to show; absent = no filter
+        FilterProperty = $null   # which column the open filter popup is editing
+        FilterButton   = $null   # that column's header button, so its glyph can show active/not
+        LatestAgentVersion   = $null   # Microsoft's current Production release, once Start-AhmAgentVersionCheck finds it
+        AgentVersionCheckJob = $null
+        AgentVersionCheckTimer = $null
     }
     foreach ($name in $script:AhmControlNames) {
         $control = $window.FindName($name)
@@ -97,10 +104,84 @@ function New-AhmMainWindow {
                 Start-AhmFix -Rows @($row) -RemediationId $remediation.Id
             }
         })
+    # Column filter ▾ buttons live in the static column headers (not a per-row template), tagged with
+    # the row property they filter on. .OriginalSource, not .Source: DataGridColumnHeader (itself a
+    # ButtonBase) and the DataGrid both re-raise Click as themselves while it bubbles past (their own
+    # sort/selection bookkeeping), so by the time it reaches this handler .Source says "DataGrid", not
+    # the button that was actually clicked — .OriginalSource is never rewritten that way. Walking up
+    # from it is just defensive, since here it is already the Button. handledEventsToo=$true: the
+    # header's own class handler marks the event Handled on its way past (even with CanUserSort=False),
+    # which would otherwise stop it here before this handler ever sees it.
+    $ui.HostGrid.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
+            param($sender, $e)
+            $node = $e.OriginalSource
+            while ($node -and -not ($node -is [System.Windows.Controls.Button] -and $node.Tag)) {
+                $node = [System.Windows.Media.VisualTreeHelper]::GetParent($node)
+            }
+            if ($node) { Show-AhmColumnFilterPopup -Property ([string]$node.Tag) -Button $node }
+        }, $true)
+    $ui.FilterApplyButton.Add_Click({ Confirm-AhmColumnFilter })
+    $ui.FilterClearButton.Add_Click({ Clear-AhmColumnFilter })
+    $ui.FilterSelectAllCheck.Add_Click({
+            $ui = $script:Ui
+            $state = [bool]$ui.FilterSelectAllCheck.IsChecked
+            foreach ($item in @($ui.FilterValueList.ItemsSource)) { $item.Checked = $state }
+            $ui.FilterValueList.Items.Refresh()
+        })
     $window.Add_Closed({ Close-AhmMainWindow })
 
     if ($ui.Demo) { Initialize-AhmDemoMode }
+    else { Start-AhmAgentVersionCheck }
     $ui
+}
+
+function Start-AhmAgentVersionCheck {
+    <#
+    .SYNOPSIS
+    Once per launch, not per refresh: reads Microsoft's current Production agent version in the
+    background, so later refreshes can offer "Upgrade agent" instead of the pool-relative check.
+    Silent on failure (no internet from this machine, the docs page changed, or turned off in
+    settings) — rows just keep showing the pool-relative AgentVersionBehind check instead.
+
+    Deliberately NOT routed through Invoke-AhmBackground/the shared job queue: that queue runs one job
+    at a time and Set-AhmBusy disables Sign in and Refresh while a job runs, which would make this
+    unrelated, best-effort startup check able to delay the one thing the operator actually wants to do
+    first. This gets its own runspace and a short-lived timer instead, touching no shared UI state
+    until (if ever) it succeeds.
+    #>
+    $ui = $script:Ui
+    if (-not $ui.Settings.AgentDownload.VersionCheckEnabled) { return }
+    $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
+    $iss.ImportPSModule((Join-Path $script:ModuleRoot 'AVDHostManager.psd1'))
+    $runspace = [runspacefactory]::CreateRunspace($iss)
+    $runspace.Open()
+    $ps = [powershell]::Create()
+    $ps.Runspace = $runspace
+    $null = $ps.AddScript('param($Url) Get-AhmLatestAgentVersion -Url $Url').AddParameter('Url', $ui.Settings.AgentDownload.VersionCheckUrl)
+    $ui.AgentVersionCheckJob = @{ PowerShell = $ps; Runspace = $runspace; Handle = $ps.BeginInvoke() }
+    $timer = [System.Windows.Threading.DispatcherTimer]::new()
+    $timer.Interval = [timespan]::FromMilliseconds(500)
+    $timer.Add_Tick({ Update-AhmAgentVersionCheck })
+    $ui.AgentVersionCheckTimer = $timer
+    $timer.Start()
+}
+
+function Update-AhmAgentVersionCheck {
+    $ui = $script:Ui
+    $job = $ui.AgentVersionCheckJob
+    if (-not $job -or -not $job.Handle.IsCompleted) { return }
+    $ui.AgentVersionCheckTimer.Stop()
+    try {
+        $output = @($job.PowerShell.EndInvoke($job.Handle))
+        $version = $output | Select-Object -First 1
+        if ($version) { $ui.LatestAgentVersion = [version] $version }
+    }
+    catch { }   # best effort: the pool-relative check stays the fallback
+    finally {
+        $job.PowerShell.Dispose()
+        $job.Runspace.Dispose()
+        $ui.AgentVersionCheckJob = $null
+    }
 }
 
 function Show-AhmMainWindow {
@@ -124,6 +205,11 @@ function Close-AhmMainWindow {
     }
     if ($ui.Current) { try { $ui.Current.PowerShell.Stop() } catch { } }
     if ($ui.Runspace) { $ui.Runspace.Dispose() }
+    if ($ui.AgentVersionCheckTimer) { $ui.AgentVersionCheckTimer.Stop() }
+    if ($ui.AgentVersionCheckJob) {
+        try { $ui.AgentVersionCheckJob.PowerShell.Stop() } catch { }
+        try { $ui.AgentVersionCheckJob.Runspace.Dispose() } catch { }
+    }
 }
 
 # --- Background work ---------------------------------------------------------------------------
@@ -417,9 +503,9 @@ function Start-AhmRefresh {
     if (-not $pool) { return }
     if ($ui.Demo) { Set-AhmSnapshot -Snapshot (New-AhmDemoSnapshot -Settings $ui.Settings); return }
     if (Test-AhmJobPending -Kind 'Refresh') { return }
-    Invoke-AhmBackground -Kind 'Refresh' -Status "Checking $($pool.Name)…" -Parameters @{ HostPool = $pool; Settings = $ui.Settings } -ScriptBlock {
-        param($HostPool, [hashtable]$Settings)
-        $snapshot = Get-AhmPoolSnapshot -HostPool $HostPool -Settings $Settings
+    Invoke-AhmBackground -Kind 'Refresh' -Status "Checking $($pool.Name)…" -Parameters @{ HostPool = $pool; Settings = $ui.Settings; LatestAgentVersion = $ui.LatestAgentVersion } -ScriptBlock {
+        param($HostPool, [hashtable]$Settings, [version]$LatestAgentVersion)
+        $snapshot = Get-AhmPoolSnapshot -HostPool $HostPool -Settings $Settings -LatestAgentVersion $LatestAgentVersion
         # Intune first, so the fixes its findings offer get the same permission check as the rest.
         Update-AhmSnapshotIntune -Snapshot $snapshot -Settings $Settings
         Update-AhmSnapshotConnections -Snapshot $snapshot -Settings $Settings
@@ -487,10 +573,94 @@ function Test-AhmRowVisible {
         default { $true }
     }
     if (-not $show) { return $false }
+    foreach ($entry in $ui.ColumnFilters.GetEnumerator()) {
+        $value = [string]$Row.($entry.Key)
+        if (-not $entry.Value.Contains($value)) { return $false }
+    }
     $text = $ui.SearchBox.Text
     if ([string]::IsNullOrWhiteSpace($text)) { return $true }
     $pattern = "*$($text.Trim())*"
     ($Row.VmName -like $pattern) -or ($Row.HostName -like $pattern) -or ($Row.AssignedUser -like $pattern) -or ($Row.IssueSummary -like $pattern) -or ($Row.Status -like $pattern) -or ($Row.SessionUsers -like $pattern)
+}
+
+# --- Column filters (per-column "pick the values to show", like Excel's AutoFilter) ------------------
+
+function Show-AhmColumnFilterPopup {
+    <#
+    .SYNOPSIS
+    Opens the shared filter popup for one grid column, listing every distinct value currently in the
+    grid for that row property, checked according to the column's current filter (or all, if none).
+    #>
+    param([Parameter(Mandatory)] [string] $Property, [Parameter(Mandatory)] $Button)
+    $ui = $script:Ui
+    $ui.FilterProperty = $Property
+    $ui.FilterButton = $Button
+    $active = $ui.ColumnFilters[$Property]
+    $items = @($ui.Rows | ForEach-Object { [string]$_.$Property } | Sort-Object -Unique | ForEach-Object {
+            [pscustomobject]@{
+                Value   = $_
+                Display = if ([string]::IsNullOrEmpty($_)) { '(blank)' } else { $_ }
+                Checked = (-not $active) -or $active.Contains($_)
+            }
+        })
+    $ui.FilterValueList.ItemsSource = $items
+    $ui.FilterTitleText.Text = "Filter: $(Get-AhmColumnDisplayName $Property)"
+    $ui.FilterSelectAllCheck.IsChecked = -not ($items | Where-Object { -not $_.Checked })
+    $ui.FilterPopup.PlacementTarget = $Button
+    $ui.FilterPopup.IsOpen = $true
+}
+
+function Get-AhmColumnDisplayName {
+    param([string] $Property)
+    $names = @{
+        VmName = 'VM'; IssueSummary = 'Issues'; AssignedUser = 'Assigned user'; Status = 'AVD status'
+        PowerStateLabel = 'Power'; SessionSummary = 'Sessions'; Drain = 'Drain'; DiskText = 'C: free'
+        DeepAge = 'Deep check'; IntuneText = 'Intune'; ConnectionText = 'Last connection'; AgentVersion = 'Agent'
+    }
+    if ($names.ContainsKey($Property)) { $names[$Property] } else { $Property }
+}
+
+function Set-AhmFilterButtonGlyph {
+    <#
+    .SYNOPSIS
+    Shows a dot on a column's filter button while that column has an active filter.
+    #>
+    param($Button, [bool] $Active)
+    if (-not $Button) { return }
+    $Button.Content = if ($Active) { '▾●' } else { '▾' }
+}
+
+function Confirm-AhmColumnFilter {
+    $ui = $script:Ui
+    $property = $ui.FilterProperty
+    if (-not $property) { return }
+    $items = @($ui.FilterValueList.ItemsSource)
+    $checked = @($items | Where-Object Checked | ForEach-Object Value)
+    if ($checked.Count -ge $items.Count) {
+        # Everything is ticked: that is the same as no filter, so drop it rather than keep a no-op set.
+        $ui.ColumnFilters.Remove($property)
+        Set-AhmFilterButtonGlyph -Button $ui.FilterButton -Active $false
+    }
+    else {
+        $set = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($value in $checked) { $null = $set.Add($value) }
+        $ui.ColumnFilters[$property] = $set
+        Set-AhmFilterButtonGlyph -Button $ui.FilterButton -Active $true
+    }
+    $ui.FilterPopup.IsOpen = $false
+    $ui.View.Refresh()
+    Update-AhmSummary
+}
+
+function Clear-AhmColumnFilter {
+    $ui = $script:Ui
+    if ($ui.FilterProperty) {
+        $ui.ColumnFilters.Remove($ui.FilterProperty)
+        Set-AhmFilterButtonGlyph -Button $ui.FilterButton -Active $false
+    }
+    $ui.FilterPopup.IsOpen = $false
+    $ui.View.Refresh()
+    Update-AhmSummary
 }
 
 function Update-AhmSummary {

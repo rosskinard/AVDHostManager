@@ -40,7 +40,7 @@ function ConvertTo-AhmReportRow {
             HostPool      = $Row.HostPoolName
             AssignedUser  = $Row.AssignedUser
             AvdStatus     = $Row.Status
-            Power         = $Row.PowerState
+            Power         = if ($Row.PSObject.Properties['PowerStateLabel']) { $Row.PowerStateLabel } else { $Row.PowerState }
             Sessions      = $Row.SessionCount
             SessionStates = $Row.SessionSummary
             SessionUsers  = $Row.SessionUsers
@@ -269,7 +269,7 @@ function New-AhmHtmlReport {
                     $detail = if ($_.Detail) { '<br><span class="detail">' + (& $e $_.Detail) + '</span>' } else { '' }
                     '<li><span class="badge ' + $severity + '">' + $severity + '</span> ' + (& $e $_.Title) + $detail + '</li>'
                 }) -join ''
-            & $add "<tr><td><span class=""badge $(& $e $row.State)"">$(& $e $row.StateLabel)</span></td><td class=""nw"">$(& $e $row.VmName)</td><td>$(& $e $row.AssignedUser)</td><td>$(& $e $row.Status)</td><td>$(& $e $row.PowerState)</td><td>$(& $e $row.SessionSummary)</td><td><ul class=""findings"">$items</ul></td></tr>"
+            & $add "<tr><td><span class=""badge $(& $e $row.State)"">$(& $e $row.StateLabel)</span></td><td class=""nw"">$(& $e $row.VmName)</td><td>$(& $e $row.AssignedUser)</td><td>$(& $e $row.Status)</td><td>$(& $e $(if ($row.PSObject.Properties['PowerStateLabel']) { $row.PowerStateLabel } else { $row.PowerState }))</td><td>$(& $e $row.SessionSummary)</td><td><ul class=""findings"">$items</ul></td></tr>"
         }
         & $add '</tbody></table>'
     }
@@ -280,7 +280,7 @@ function New-AhmHtmlReport {
     & $add "<section><h2>All hosts in this report ($($rows.Count))</h2>"
     & $add '<table><thead><tr><th>State</th><th>VM</th><th>Assigned user</th><th>AVD status</th><th>Power</th><th>Sessions</th><th>Drain</th><th class="num">C: free</th><th>Deep check</th><th>Intune</th><th>Last connection</th><th>Agent</th><th>Issues</th></tr></thead><tbody>'
     foreach ($row in @($rows | Sort-Object StateRank, VmName)) {
-        & $add "<tr><td><span class=""badge $(& $e $row.State)"">$(& $e $row.StateLabel)</span></td><td class=""nw"">$(& $e $row.VmName)</td><td>$(& $e $row.AssignedUser)</td><td>$(& $e $row.Status)</td><td>$(& $e $row.PowerState)</td><td>$(& $e $row.SessionSummary)</td><td>$(& $e $row.Drain)</td><td class=""num"">$(& $e $row.DiskText)</td><td>$(& $e $row.DeepAge)</td><td class=nw>$(& $e $(if ($row.PSObject.Properties['IntuneText']) { $row.IntuneText }))</td><td class=""nw"">$(& $e $(if ($row.PSObject.Properties['ConnectionText']) { $row.ConnectionText }))</td><td>$(& $e $row.AgentVersion)</td><td>$(& $e $row.IssueSummary)</td></tr>"
+        & $add "<tr><td><span class=""badge $(& $e $row.State)"">$(& $e $row.StateLabel)</span></td><td class=""nw"">$(& $e $row.VmName)</td><td>$(& $e $row.AssignedUser)</td><td>$(& $e $row.Status)</td><td>$(& $e $(if ($row.PSObject.Properties['PowerStateLabel']) { $row.PowerStateLabel } else { $row.PowerState }))</td><td>$(& $e $row.SessionSummary)</td><td>$(& $e $row.Drain)</td><td class=""num"">$(& $e $row.DiskText)</td><td>$(& $e $row.DeepAge)</td><td class=nw>$(& $e $(if ($row.PSObject.Properties['IntuneText']) { $row.IntuneText }))</td><td class=""nw"">$(& $e $(if ($row.PSObject.Properties['ConnectionText']) { $row.ConnectionText }))</td><td>$(& $e $row.AgentVersion)</td><td>$(& $e $row.IssueSummary)</td></tr>"
     }
     & $add '</tbody></table></section>'
 

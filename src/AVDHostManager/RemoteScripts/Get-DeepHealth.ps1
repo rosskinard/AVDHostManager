@@ -49,9 +49,10 @@ try {
 }
 catch { Add-Error 'reboot' $_ }
 
-# --- Windows Update history (last 30 days) ----------------------------------------------------------
+# --- Windows Update history (last 30 days) and pending updates --------------------------------------
 try {
-    $searcher = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher()
+    $session = New-Object -ComObject Microsoft.Update.Session
+    $searcher = $session.CreateUpdateSearcher()
     $count = $searcher.GetTotalHistoryCount()
     $history = if ($count) { @($searcher.QueryHistory(0, [math]::Min($count, 60))) } else { @() }
     $since = (Get-Date).AddDays(-30)
@@ -60,10 +61,33 @@ try {
     $failed = @($installs | Where-Object { $_.ResultCode -in 4, 5 -and $_.Date -gt $since } | Sort-Object Date -Descending)
     # A failure later fixed by a successful install of the same title does not count.
     $stillFailing = @($failed | Where-Object { $t = $_.Title; $d = $_.Date; -not ($installs | Where-Object { $_.Title -eq $t -and $_.ResultCode -in 2, 3 -and $_.Date -gt $d }) })
+    $toFailureDetail = {
+        param($item)
+        $kb = [regex]::Match($item.Title, 'KB(\d+)')
+        $name = ($item.Title -replace '\s*\(KB\d+\)\s*$', '')
+        $description = ''
+        try { $description = [System.Runtime.InteropServices.Marshal]::GetExceptionForHR($item.HResult).Message } catch { }
+        @{
+            kb          = if ($kb.Success) { "KB$($kb.Groups[1].Value)" } else { '' }
+            name        = Limit-Text $name 90
+            hresult     = ('0x{0:X8}' -f $item.HResult)
+            description = Limit-Text $description 100
+        }
+    }
+    # IsHidden=0 excludes updates the operator has already declined. Online=$false: reads only the
+    # update agent's own local metadata cache rather than contacting Windows Update, so a routine deep
+    # check (budgeted at about a minute per VM) cannot be held up by an online catalog scan.
+    $pendingCount = 0
+    try {
+        $searcher.Online = $false
+        $pendingCount = $searcher.Search('IsInstalled=0 and IsHidden=0').Updates.Count
+    }
+    catch { } # leave at 0 rather than fail the whole deep check over this one secondary number
     $result.updates = @{
         lastInstallUtc = if ($lastOk) { $lastOk.Date.ToUniversalTime().ToString('o') } else { $null }
         failed         = $stillFailing.Count
-        failures       = @($stillFailing | Select-Object -First 2 | ForEach-Object { Limit-Text ('{0} (0x{1:X8})' -f $_.Title, $_.HResult) 110 })
+        failures       = @($stillFailing | Select-Object -First 2 | ForEach-Object { & $toFailureDetail $_ })
+        pending        = $pendingCount
     }
 }
 catch { Add-Error 'updates' $_ }

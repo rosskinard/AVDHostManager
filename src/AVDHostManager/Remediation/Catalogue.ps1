@@ -15,8 +15,8 @@ $script:AhmPowerRestoreActions = @('Microsoft.Compute/virtualMachines/start/acti
 
 $script:AhmRemediationCatalogue = [ordered]@{
     RestartAgentServices   = @{
-        Name = 'Restart agent services'; Kind = 'RunCommand'; Disruptive = $true
-        Description = 'Restarts the Remote Desktop Agent Boot Loader and agent services on the VM. A connected user can be disconnected.'
+        Name = 'Restart agent services'; Kind = 'RunCommand'; Disruptive = $false
+        Description = 'Restarts the Remote Desktop Agent Boot Loader and agent services on the VM. Safe with an active session: it does not log the user off or drop their connection, so it runs without asking for Force.'
         PoolActions = @(); VmActions = $script:AhmRunCommandActions
     }
     RestartVm              = @{
@@ -27,6 +27,15 @@ $script:AhmRemediationCatalogue = [ordered]@{
     ReinstallAgent         = @{
         Name = 'Reinstall agent'; Kind = 'RunCommand'; Disruptive = $true; NeedsToken = $true; Waves = $true
         Description = 'Removes the AVD agent, boot loader and SxS stack, then installs the current agent from Microsoft with a registration token. The session host and its user assignment stay.'
+        PoolActions = @('Microsoft.DesktopVirtualization/hostpools/retrieveRegistrationToken/action', 'Microsoft.DesktopVirtualization/hostpools/write')
+        VmActions = $script:AhmRunCommandActions + $script:AhmManagedRunCommandActions
+    }
+    # Same mechanics as ReinstallAgent (it always installs Microsoft's current download, Agent/BootLoader
+    # links in Settings.AgentDownload): a separate id so the button reads "Upgrade agent" when the reason
+    # is a known newer Microsoft release (AgentUpdateAvailable), not "something about this host is broken".
+    UpgradeAgent           = @{
+        Name = 'Upgrade agent'; Kind = 'RunCommand'; Disruptive = $true; NeedsToken = $true; Waves = $true
+        Description = 'Removes the current agent, boot loader and SxS stack, then installs Microsoft''s current release with a registration token. The session host and its user assignment stay.'
         PoolActions = @('Microsoft.DesktopVirtualization/hostpools/retrieveRegistrationToken/action', 'Microsoft.DesktopVirtualization/hostpools/write')
         VmActions = $script:AhmRunCommandActions + $script:AhmManagedRunCommandActions
     }
@@ -92,6 +101,11 @@ $script:AhmRemediationCatalogue = [ordered]@{
         Name = 'Redeploy VM'; Kind = 'Vm'; Disruptive = $true
         Description = 'Moves the VM to a new Azure host and restarts it. Temporary-disk data is lost. Last resort.'
         PoolActions = @(); VmActions = @('Microsoft.Compute/virtualMachines/redeploy/action', 'Microsoft.Compute/virtualMachines/read')
+    }
+    InstallWindowsUpdates  = @{
+        Name = 'Install updates'; Kind = 'RunCommand'; Disruptive = $true
+        Description = 'Downloads and installs pending Windows updates directly on the VM, ahead of whatever Intune/WSUS deployment schedule would otherwise apply. Notes afterward if a restart is needed, but does not restart the VM itself.'
+        PoolActions = @(); VmActions = $script:AhmRunCommandActions
     }
     CleanDisk              = @{
         Name = 'Clean up disk'; Kind = 'RunCommand'; Disruptive = $false

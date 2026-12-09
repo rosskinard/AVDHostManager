@@ -4,12 +4,13 @@ BeforeAll {
     $script:Settings = InModuleScope AVDHostManager { Get-AhmDefaultSettings }
 
     function Get-Ids {
-        param([hashtable] $HostOverride = @{}, $Vm = (New-TestVm), [object[]] $Sessions = @(), $Pool = (New-TestPool), [version] $PoolVersion, [switch] $VmDataUnavailable)
+        param([hashtable] $HostOverride = @{}, $Vm = (New-TestVm), [object[]] $Sessions = @(), $Pool = (New-TestPool), [version] $PoolVersion, [version] $LatestVersion, [switch] $VmDataUnavailable)
         $params = @{
             SessionHost = (New-TestHost $HostOverride); Sessions = $Sessions; Vm = $Vm; HostPool = $Pool
             Settings = $script:Settings; VmDataUnavailable = $VmDataUnavailable
         }
         if ($PoolVersion) { $params.PoolAgentVersion = $PoolVersion }
+        if ($LatestVersion) { $params.LatestAgentVersion = $LatestVersion }
         @(Get-AhmQuickFinding @params | ForEach-Object Id)
     }
 }
@@ -122,8 +123,23 @@ Describe 'Get-AhmQuickFinding' {
         Get-Ids -PoolVersion '1.0.200.1' | Should -Be @('AgentVersionBehind')
     }
 
+    It 'offers Upgrade agent instead of the pool-relative check once Microsoft''s current release is known' {
+        Get-Ids -PoolVersion '1.0.200.1' -LatestVersion '1.0.300.1' | Should -Be @('AgentUpdateAvailable')
+    }
+
+    It 'still falls back to the pool-relative check when this host is not behind Microsoft''s release' {
+        # Pool says most hosts run 1.0.200.1 (this host, at the default 1.0.100.1, is behind that), but
+        # Microsoft's latest is older than the pool's own version — an unlikely but possible case (the
+        # pool may be ahead through validation flighting) — so AgentVersionBehind is still the one shown.
+        Get-Ids -PoolVersion '1.0.200.1' -LatestVersion '1.0.50.1' | Should -Be @('AgentVersionBehind')
+    }
+
     It 'flags an old heartbeat on an available host' {
-        Get-Ids -HostOverride @{ LastHeartBeat = [datetime]::UtcNow.AddHours(-2) } | Should -Be @('HeartbeatStale')
+        Get-Ids -HostOverride @{ LastHeartBeat = [datetime]::UtcNow.AddHours(-25) } | Should -Be @('HeartbeatStale')
+    }
+
+    It 'does not flag a heartbeat less than 24 hours old' {
+        Get-Ids -HostOverride @{ LastHeartBeat = [datetime]::UtcNow.AddHours(-23) } | Should -BeNullOrEmpty
     }
 }
 

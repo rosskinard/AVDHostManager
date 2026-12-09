@@ -11,6 +11,8 @@ function Get-AhmQuickFinding {
         [Parameter(Mandatory)] $HostPool,
         [Parameter(Mandatory)] [hashtable] $Settings,
         [version] $PoolAgentVersion,
+        # Microsoft's current Production release (Get-AhmLatestAgentVersion); $null if not known.
+        [version] $LatestAgentVersion,
         [switch] $VmDataUnavailable,
         [datetime] $Now = [datetime]::UtcNow
     )
@@ -85,9 +87,18 @@ function Get-AhmQuickFinding {
             }
         }
 
+        # Microsoft's published current release (if it could be read, Get-AhmLatestAgentVersion) is
+        # more informative than "behind the rest of this pool", so it replaces that check, not adds to
+        # it. When it is not known (no internet from the GUI machine, the docs page changed, or the
+        # check is off), the pool-relative comparison is the fallback, same as before.
         $version = $null
-        if ($PoolAgentVersion -and [version]::TryParse([string]$SessionHost.AgentVersion, [ref]$version) -and $version -lt $PoolAgentVersion) {
-            & $add 'AgentVersionBehind' "Agent $version; most hosts in this pool run $PoolAgentVersion."
+        if ([version]::TryParse([string]$SessionHost.AgentVersion, [ref]$version)) {
+            if ($LatestAgentVersion -and $version -lt $LatestAgentVersion) {
+                & $add 'AgentUpdateAvailable' "Agent $version; Microsoft's current Production release is $LatestAgentVersion."
+            }
+            elseif ($PoolAgentVersion -and $version -lt $PoolAgentVersion) {
+                & $add 'AgentVersionBehind' "Agent $version; most hosts in this pool run $PoolAgentVersion."
+            }
         }
     }
 
@@ -179,6 +190,7 @@ function New-AhmHostRows {
         [object[]] $Sessions = @(),
         [object[]] $Vms = @(),
         [Parameter(Mandatory)] [hashtable] $Settings,
+        [version] $LatestAgentVersion,
         [switch] $VmDataUnavailable,
         [datetime] $Now = [datetime]::UtcNow
     )
@@ -204,6 +216,7 @@ function New-AhmHostRows {
             HostPool          = $HostPool
             Settings          = $Settings
             PoolAgentVersion  = $poolVersion
+            LatestAgentVersion = $LatestAgentVersion
             VmDataUnavailable = $VmDataUnavailable
             Now               = $Now
         }
@@ -215,11 +228,12 @@ function New-AhmHostRows {
         $isHibernated = [bool]($vm -and $vm.IsHibernated)
         $powerLabel = if ($isHibernated) { 'hibernated' } else { $power }
         $powerActions = @(Get-AhmPowerActions -PowerState $power -PowerKnown ([bool]$vm))
-        $sessionSummary = switch ($hostSessions.Count) {
-            0 { '' }
-            1 { $hostSessions[0].State }
-            default { "$($hostSessions.Count): " + (($hostSessions | ForEach-Object State) -join ', ') }
-        }
+        # Always leads with the count (including 0), then each session's own state.
+        $sessionSummary = if ($hostSessions.Count -eq 0) { '0' } else { "$($hostSessions.Count) (" + (($hostSessions | ForEach-Object State) -join ', ') + ')' }
+        # For the grid's cell color: worst session state present, so the column reads at a glance.
+        $worstSession = if ($hostSessions.State -contains 'Active') { 'Active' }
+        elseif ($hostSessions.State -contains 'Disconnected') { 'Disconnected' }
+        elseif ($hostSessions.Count) { $hostSessions[0].State } else { '' }
         $resourceGroup = if ($sh.ResourceId) { ($sh.ResourceId -split '/')[4] } else { '' }
         $row = [pscustomobject]@{
             State           = $null
@@ -237,6 +251,7 @@ function New-AhmHostRows {
             VmSize          = if ($vm) { $vm.VmSize } else { '' }
             SessionCount    = $hostSessions.Count
             SessionSummary  = $sessionSummary
+            WorstSessionState = $worstSession
             SessionUsers    = ($hostSessions | ForEach-Object User | Sort-Object -Unique) -join ', '
             AllowNewSession = $sh.AllowNewSession
             Drain           = if ($sh.AllowNewSession) { '' } else { 'On' }

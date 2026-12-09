@@ -227,7 +227,9 @@ function Get-AhmPoolSnapshot {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] $HostPool,
-        [hashtable] $Settings = (Get-AhmSettings)
+        [hashtable] $Settings = (Get-AhmSettings),
+        # Microsoft's current Production agent release, read once at startup (Get-AhmLatestAgentVersion).
+        [version] $LatestAgentVersion
     )
     $errors = [System.Collections.Generic.List[string]]::new()
     $common = @{
@@ -250,7 +252,7 @@ function Get-AhmPoolSnapshot {
         $errors.Add("VM power states could not be read, so power checks were skipped: $($_.Exception.Message)")
     }
 
-    $rows = @(New-AhmHostRows -HostPool $HostPool -SessionHosts $hosts -Sessions $sessions -Vms $vms -Settings $Settings -VmDataUnavailable:(-not $vmDataAvailable))
+    $rows = @(New-AhmHostRows -HostPool $HostPool -SessionHosts $hosts -Sessions $sessions -Vms $vms -Settings $Settings -LatestAgentVersion $LatestAgentVersion -VmDataUnavailable:(-not $vmDataAvailable))
 
     # Earlier deep check results for this pool (cached on this computer).
     $deep = @{}

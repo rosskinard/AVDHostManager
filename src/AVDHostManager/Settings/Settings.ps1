@@ -16,7 +16,8 @@ function Get-AhmDefaultSettings {
             DiskCriticalPercent   = 10
             DiskCriticalGB        = 10
             UpgradingStuckMinutes = 120
-            HeartbeatStaleMinutes = 30
+            # 24 hours: a heartbeat does not count as old until a full day has passed.
+            HeartbeatStaleMinutes = 1440
             # A VM whose last Intune check-in is older than this is flagged.
             IntuneSyncStaleDays   = 7
         }
@@ -58,8 +59,13 @@ function Get-AhmDefaultSettings {
         }
         AgentDownload       = @{
             # Microsoft's current download links for the AVD agent and boot loader.
-            AgentUrl      = 'https://go.microsoft.com/fwlink/?linkid=2310011'
-            BootLoaderUrl = 'https://go.microsoft.com/fwlink/?linkid=2311028'
+            AgentUrl            = 'https://go.microsoft.com/fwlink/?linkid=2310011'
+            BootLoaderUrl       = 'https://go.microsoft.com/fwlink/?linkid=2311028'
+            # Read once at startup (Get-AhmLatestAgentVersion) to offer "Upgrade agent" instead of the
+            # pool-relative AgentVersionBehind check. Best effort: any failure is silent, never blocks
+            # startup. Turn off if this computer has no path to learn.microsoft.com.
+            VersionCheckEnabled = $true
+            VersionCheckUrl     = 'https://learn.microsoft.com/en-us/azure/virtual-desktop/whats-new-agent'
         }
         Credentials         = @{
             DomainJoinRepair = @{

@@ -237,6 +237,21 @@ function Assert-AhmScriptResult {
     $Context.Message = $Result.Message
 }
 
+function Assert-AhmVmPowerState {
+    <#
+    .SYNOPSIS
+    Reads the VM back after a power action and fails the remediation if it is not in the expected
+    state. The ARM operation reporting "succeeded" is not, on its own, taken as proof the VM actually
+    ended up where it should have.
+    #>
+    param([Parameter(Mandatory)] [hashtable] $Context, [Parameter(Mandatory)] [string] $Expect, [Parameter(Mandatory)] [string] $Verb)
+    if ($Context.DryRun) { return }
+    $after = Get-AhmVmLiveState -VmResourceId $Context.VmResourceId
+    if ($after.PowerState -ne $Expect) {
+        throw "Azure reported the VM as $Verb, but it now shows $($after.PowerState), not $Expect."
+    }
+}
+
 function Invoke-AhmAgentInstall {
     param([Parameter(Mandatory)] [hashtable] $Context)
     $token = $Context.RegistrationToken
@@ -309,6 +324,8 @@ $script:AhmRemediationHandlers = @{
         $live = Get-AhmVmLiveState -VmResourceId $ctx.VmResourceId
         if ($live.PowerState -eq 'running') { Stop-AhmRemediation 'The VM is already running.' }
         Add-AhmStep $ctx "Start the VM (it is $($live.PowerState))" { Invoke-AhmVmAction -VmResourceId $ctx.VmResourceId -Action start }
+        # Azure's own "succeeded" on the start operation is not taken on trust: read the VM back.
+        Assert-AhmVmPowerState $ctx -Expect 'running' -Verb 'started'
         $ctx.Message = 'The VM is running.'
     }
 
@@ -317,6 +334,7 @@ $script:AhmRemediationHandlers = @{
         $live = Get-AhmVmLiveState -VmResourceId $ctx.VmResourceId
         if ($live.PowerState -ne 'running') { Stop-AhmRemediation "The VM is $($live.PowerState), not running. Use Start VM instead." }
         Add-AhmStep $ctx 'Restart the VM' { Invoke-AhmVmAction -VmResourceId $ctx.VmResourceId -Action restart }
+        Assert-AhmVmPowerState $ctx -Expect 'running' -Verb 'restarted'
         $ctx.Message = 'The VM restarted.'
     }
 
@@ -325,18 +343,27 @@ $script:AhmRemediationHandlers = @{
         $live = Get-AhmVmLiveState -VmResourceId $ctx.VmResourceId
         if ($live.PowerState -in 'deallocated', 'stopped') { Stop-AhmRemediation "The VM is already $($live.PowerState)." }
         Add-AhmStep $ctx 'Stop (deallocate) the VM' { Invoke-AhmVmAction -VmResourceId $ctx.VmResourceId -Action deallocate }
+        Assert-AhmVmPowerState $ctx -Expect 'deallocated' -Verb 'stopped'
         $ctx.Message = 'The VM is deallocated.'
     }
 
     ReapplyVm              = {
         param($ctx)
         Add-AhmStep $ctx 'Reapply the VM' { Invoke-AhmVmAction -VmResourceId $ctx.VmResourceId -Action reapply }
+        if (-not $ctx.DryRun) {
+            $after = Get-AhmVmLiveState -VmResourceId $ctx.VmResourceId
+            if ($after.ProvisioningState -ne 'Succeeded') {
+                throw "Azure reported the reapply as finished, but the VM's provisioning state is still $($after.ProvisioningState), not Succeeded."
+            }
+        }
         $ctx.Message = 'The VM was reapplied.'
     }
 
     RedeployVm             = {
         param($ctx)
         Add-AhmStep $ctx 'Redeploy the VM to a new Azure host' { Invoke-AhmVmAction -VmResourceId $ctx.VmResourceId -Action redeploy -TimeoutSeconds 3600 }
+        # Redeploy ends with the VM started on its new host, so the same running check applies.
+        Assert-AhmVmPowerState $ctx -Expect 'running' -Verb 'redeployed'
         $ctx.Message = 'The VM was redeployed.'
     }
 
@@ -395,7 +422,21 @@ $script:AhmRemediationHandlers = @{
         Assert-AhmScriptResult $ctx $script:AhmLastScriptResult
     }
 
+    InstallWindowsUpdates  = {
+        param($ctx)
+        $script:AhmLastScriptResult = $null
+        Add-AhmStep $ctx 'Download and install pending Windows updates on the VM' {
+            $script:AhmLastScriptResult = Invoke-AhmRunCommand -VmResourceId $ctx.VmResourceId -ScriptName 'Install-WindowsUpdates' -TimeoutSeconds 3600
+        }
+        Assert-AhmScriptResult $ctx $script:AhmLastScriptResult
+    }
+
     ReinstallAgent         = {
+        param($ctx)
+        Invoke-AhmAgentInstall -Context $ctx
+    }
+
+    UpgradeAgent           = {
         param($ctx)
         Invoke-AhmAgentInstall -Context $ctx
     }

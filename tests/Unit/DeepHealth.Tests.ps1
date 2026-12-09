@@ -79,15 +79,26 @@ Describe 'Get-AhmDeepFinding' {
     It 'flags a pending restart, failed updates and Intune state' {
         $data = New-DeepData @{
             reboot = @{ pending = $true; reasons = @('Windows Update') }
-            updates = @{ failed = 1; failures = @('KB1 (0x80070643)') }
+            updates = @{ failed = 1; failures = @(@{ kb = 'KB5012599'; name = 'Cumulative Update for Windows 11'; hresult = '0x80070643'; description = 'Windows Update encountered an unknown error.' }) }
             intune = @{ enrolled = $true; ime = 'Stopped' }
         }
-        $ids = Get-Ids (New-Deep -Data $data)
+        $deep = New-Deep -Data $data
+        $ids = Get-Ids $deep
         $ids | Should -Contain 'PendingReboot'
         $ids | Should -Contain 'UpdatesFailing'
         $ids | Should -Contain 'IntuneAgentStopped'
+        $finding = Get-AhmDeepFinding -Deep $deep -Row (New-Rows)[0] -Settings $script:Settings -Now $script:Now | Where-Object Id -eq 'UpdatesFailing'
+        $finding.Detail | Should -Match 'KB5012599'
+        $finding.Detail | Should -Match 'Cumulative Update for Windows 11'
+        $finding.Detail | Should -Match '0x80070643'
+        $finding.Detail | Should -Match 'Windows Update encountered an unknown error\.'
         Get-Ids (New-Deep -Data (New-DeepData @{ intune = @{ enrolled = $false; ime = 'Missing' } })) | Should -Be @('IntuneNotEnrolled')
         Get-Ids (New-Deep -Data (New-DeepData @{ intune = @{ enrolled = $true; ime = 'Missing' } })) | Should -BeNullOrEmpty -Because 'the extension only installs when Intune needs it'
+    }
+
+    It 'flags updates that are pending but not yet failing' {
+        Get-Ids (New-Deep -Data (New-DeepData @{ updates = @{ pending = 3 } })) | Should -Be @('UpdatesPending')
+        Get-Ids (New-Deep -Data (New-DeepData @{ updates = @{ pending = 0 } })) | Should -BeNullOrEmpty
     }
 
     It 'flags an older Windows build than the pool' {
@@ -340,6 +351,22 @@ Describe 'Disk and Intune fixes' {
     It 'starts an Intune sync' {
         $global:AhmScriptOutput = 'AHM-RESULT:{"ok":true,"message":"An Intune sync was started."}'
         (Invoke-AhmRemediation -Row (New-TestHost) -RemediationId SyncIntune -HostPool $script:Pool -Settings $script:Settings).Message | Should -Be 'An Intune sync was started.'
+    }
+
+    It 'installs pending Windows updates, noting when a restart is needed' {
+        $global:AhmScriptOutput = 'AHM-RESULT:{"ok":true,"message":"3 update(s) installed. A restart is needed to finish.","installed":3,"rebootRequired":true}'
+        $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId InstallWindowsUpdates -HostPool $script:Pool -Settings $script:Settings
+        $result.Outcome | Should -Be 'Succeeded'
+        $result.Message | Should -Be '3 update(s) installed. A restart is needed to finish.'
+        $run = @($global:AhmCalls | Where-Object { $_ -like 'POST*/runCommand?*' })[0]
+        $run | Should -Match 'CreateUpdateInstaller'
+    }
+
+    It 'fails if Windows Update reports some updates could not install' {
+        $global:AhmScriptOutput = 'AHM-RESULT:{"ok":false,"message":"2 of 3 update(s) installed; failed: KB123"}'
+        $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId InstallWindowsUpdates -HostPool $script:Pool -Settings $script:Settings
+        $result.Outcome | Should -Be 'Failed'
+        $result.Message | Should -Match 'failed: KB123'
     }
 }
 
