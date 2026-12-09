@@ -13,6 +13,24 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-08 — Mac — **Slice 8 built: Log Analytics.** Every refresh finds the host pool's workspace in
+  its diagnostic settings and reads the last 24 h of `WVDErrors` / `WVDConnections` through ARM
+  (`{workspace}/api/query`, api-version 2017-01-01-preview): new "Last connection" column, a
+  Connections section in the side panel, `ConnectionFailing` (Warning) and `ConnectionErrorsRecent`
+  (Info). The user lookup adds one connection check per pool. Reports have connection columns.
+  210 mocked tests + smoke test pass. Every design feature is now built; nothing has met real Azure.
+  **Unknowns:** whether the ARM query endpoint and api-version work in this tenant (fallback would be
+  `Invoke-AzOperationalInsightsQuery`); whether connection errors carry `ActivityType == 'Connection'`
+  and a session host through the `WVDConnections` join; query time on a busy workspace.
+  **Next on the work laptop (read-only, production allowed):**
+  1. `./tests/Invoke-Tests.ps1` passes.
+  2. Refresh the production pool. Does the side panel say which workspace was used, or why none?
+  3. Compare one host's "Last connection" and last error with the same KQL run in the portal
+     (`& (Get-Module AVDHostManager) { Get-AhmConnectionQuery -HostNames '<fqdn>' -Users '<upn>' }` prints it). Report mismatches in shape only, no names or ids.
+  4. Find user on someone with a known recent failure: does "Last connection attempt failed" show the
+     right code?
+  5. Note how much longer a refresh takes with `LogAnalytics.Enabled` on.
+
 - 2026-12-08 — Mac — **Slice 7 built: Intune status through Graph.** Every refresh looks up each VM's
   Intune device by computer name (Graph `$batch`, 20 at a time): new "Intune" grid column
   (compliance · last check-in), an Intune section in the side panel, findings `IntuneNoncompliant`,

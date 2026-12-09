@@ -49,7 +49,13 @@ The launcher offers to install the Az modules it needs for your user account.
   not the assigned user, and an "Ask Intune to sync" fix. "Connect Intune…" signs in to Microsoft Graph
   when the Azure sign-in may not read Intune (needs the `Microsoft.Graph.Authentication` module).
 
-Next candidate: Log Analytics. Nothing has been tested against real Azure yet.
+- Slice 8: Log Analytics — when the host pool sends its Connection and Error logs to a workspace,
+  every refresh reads the last 24 hours: a "Last connection" column, a Connections section in the side
+  panel, a warning when a desktop's last connection attempt failed (with the AVD error code and
+  message) and a note for errors the user recovered from. The user lookup shows the person's own
+  connection and feed errors per host pool.
+
+Every feature in the design is now built. Nothing has been tested against real Azure yet. Nothing has been tested against real Azure yet.
 
 ![Find user window (demo data)](docs/images/user-lookup.png)
 

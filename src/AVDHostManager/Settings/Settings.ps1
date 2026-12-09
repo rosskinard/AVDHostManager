@@ -32,6 +32,11 @@ function Get-AhmDefaultSettings {
             # Read each host's Intune device through Microsoft Graph on every refresh.
             Enabled = $true
         }
+        LogAnalytics        = @{
+            # Read connection errors and last connections from the host pool's workspace on every refresh.
+            Enabled = $true
+            Hours   = 24
+        }
         Reports             = @{
             # How far back the HTML report lists fixes from the audit log.
             RemediationDays = 30

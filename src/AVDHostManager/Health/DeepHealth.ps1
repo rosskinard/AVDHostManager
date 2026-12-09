@@ -458,6 +458,7 @@ function Add-AhmDeepResult {
         # Quick and Intune findings both come from outside the VM; deep findings are merged into them.
         $quick = @($row.QuickFindings)
         if ($row.PSObject.Properties['IntuneFindings']) { $quick += @($row.IntuneFindings) }
+        if ($row.PSObject.Properties['ConnectionFindings']) { $quick += @($row.ConnectionFindings) }
         if (-not $deep) {
             $row.Findings = $quick
             $row.DeepFresh = $false; $row.DeepCheckedAt = $null; $row.DeepAge = ''; $row.DiskText = ''; $row.DeepFields = @()

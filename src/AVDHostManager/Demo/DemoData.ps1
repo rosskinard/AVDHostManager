@@ -192,6 +192,10 @@ function New-AhmDemoSnapshot {
     & $special ('avd-demo-002.corp.example') @{ Count = 2 }
     & $special ('avd-demo-007.corp.example') @{ PrimaryUser = 'user099@contoso.example' }
     Add-AhmIntuneResult -Rows $rows -Intune $intune -Settings $Settings -Now $Now
+
+    # Connection history from a sample Log Analytics workspace.
+    $connections = New-AhmDemoConnectionActivity -Rows $rows -Settings $Settings -Now $Now -FailedToStartHost $lastQuickHost.HostName -UnavailableHost ('avd-demo-{0:d3}.corp.example' -f ($HealthyCount + 2))
+    Add-AhmConnectionResult -Rows $rows -Activity $connections -Settings $Settings -Now $Now
     $rows = @($rows | Sort-Object StateRank, VmName)
 
     [pscustomobject]@{
@@ -202,6 +206,52 @@ function New-AhmDemoSnapshot {
         DeepResults = $deep
         Access      = $null
         Intune      = $intune
+        Connections = $connections
+    }
+}
+
+function New-AhmDemoConnectionActivity {
+    <#
+    .SYNOPSIS
+    Sample WVDErrors / WVDConnections results: users with sessions connected a few hours ago, one VM that
+    could not be started, one unavailable host, and one recovered client disconnect. No real data.
+    #>
+    [CmdletBinding()]
+    param([object[]] $Rows, [hashtable] $Settings, [datetime] $Now, [string] $FailedToStartHost, [string] $UnavailableHost)
+    $hours = if ($Settings.LogAnalytics.Hours) { [int]$Settings.LogAnalytics.Hours } else { 24 }
+    $connected = [System.Collections.Generic.List[object]]::new()
+    $errors = [System.Collections.Generic.List[object]]::new()
+    $index = 0
+    foreach ($row in $Rows) {
+        $index++
+        if (-not $row.AssignedUser) { continue }
+        $when = if (@($row.Sessions).Count) { $Now.AddHours(-3) } elseif ($row.PowerState -eq 'running' -and $index % 2) { $Now.AddHours(-20) } else { $null }
+        if ($when) { $connected.Add([pscustomobject]@{ SessionHostName = $row.HostName.ToLowerInvariant(); UserName = $row.AssignedUser.ToLowerInvariant(); LastConnected = $when }) }
+    }
+    $newError = {
+        param($Row, [string]$Code, [string]$Message, [datetime]$Time, [bool]$WithHost)
+        [pscustomobject]@{
+            TimeGenerated = $Time; UserName = $Row.AssignedUser; SessionHostName = if ($WithHost) { $Row.HostName } else { '' }; ActivityType = 'Connection'
+            CodeSymbolic = $Code; Message = $Message; ServiceError = $false; Source = 'RDBroker'; CorrelationId = '00000000-0000-0000-0000-{0:d12}' -f ($errors.Count + 1)
+        }
+    }
+    $failed = $Rows | Where-Object HostName -eq $FailedToStartHost | Select-Object -First 1
+    if ($failed) { $errors.Add((& $newError $failed 'ConnectionFailedPersonalDesktopFailedToBeStarted' 'The personal desktop could not be started for the user.' $Now.AddMinutes(-40) $false)) }
+    $unavailable = $Rows | Where-Object HostName -eq $UnavailableHost | Select-Object -First 1
+    if ($unavailable) {
+        foreach ($minutes in 95, 30) { $errors.Add((& $newError $unavailable 'ConnectionFailedNoHealthyRdshAvailable' 'The session host is not available to accept the connection.' $Now.AddMinutes(-$minutes) $true)) }
+    }
+    $recovered = $Rows | Where-Object VmName -eq 'avd-demo-004' | Select-Object -First 1
+    if ($recovered) {
+        foreach ($minutes in 330, 300) { $errors.Add((& $newError $recovered 'ConnectionFailedClientDisconnect' 'The client disconnected before the connection completed.' $Now.AddMinutes(-$minutes) $true)) }
+    }
+    [pscustomobject]@{
+        Status    = 'Found'
+        Workspace = [pscustomobject]@{ Status = 'Found'; WorkspaceId = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-demo-monitor/providers/Microsoft.OperationalInsights/workspaces/law-demo-avd'; Name = 'law-demo-avd'; Categories = @('Connection', 'Error'); Message = '' }
+        Message   = ''
+        Hours     = $hours
+        Errors    = @($errors | Sort-Object TimeGenerated -Descending)
+        Connected = $connected.ToArray()
     }
 }
 
@@ -379,9 +429,17 @@ function Invoke-AhmDemoUserLookup {
         }
         [pscustomobject]@{ HostPoolId = $Pool.Id; Status = $status; AppGroups = $groups; NoWorkspace = @(); Message = $message }
     }.GetNewClosure()
+    $connectionProvider = {
+        param($Pool, $Upn, $HostNames, $Hours)
+        if ($Pool.Id -eq $data.TestPool.Id) {
+            return [pscustomobject]@{ Status = 'None'; Message = "$($Pool.Name) sends no diagnostics to a Log Analytics workspace, so connection errors can't be read."; Hours = $Hours; Errors = @(); Connected = @() }
+        }
+        $Snapshot.Connections
+    }.GetNewClosure()
     $params = @{
         Query = $Query; HostPools = $data.Pools; Settings = $Settings
         DirectorySearch = $directory; HostIndexProvider = $hostIndex; RowProvider = $rowProvider; AccessProvider = $accessProvider
+        ConnectionProvider = $connectionProvider
     }
     if ($User) { $params.User = $User }
     Invoke-AhmUserLookup @params

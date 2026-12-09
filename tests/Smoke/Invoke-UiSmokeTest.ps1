@@ -132,6 +132,11 @@ if ($lookup) {
     Assert ($null -eq $ui.Lookup) 'Closing the Find user window should clear its state.'
 }
 
+# Log Analytics and Intune: demo rows carry connection history and Intune status for the grid columns.
+Assert (@($ui.Rows | Where-Object ConnectionText).Count -gt 0) 'No demo row shows a last connection.'
+Assert (@($ui.Rows | Where-Object { @($_.Findings).Id -contains 'ConnectionFailing' }).Count -eq 2) 'Demo should show two hosts whose last connection failed.'
+Assert (@($ui.Rows | Where-Object IntuneText).Count -eq $ui.Rows.Count) 'Every demo row should show an Intune status.'
+
 # Agent updates: the dialog shows the demo schedule, flags an invalid one, and saves in demo mode only.
 Assert ($ui.AgentUpdateButton.IsEnabled) 'Agent updates button should be enabled once a pool is loaded.'
 $ui.DemoAgentUpdate = & $module { Get-AhmDemoAgentUpdate }

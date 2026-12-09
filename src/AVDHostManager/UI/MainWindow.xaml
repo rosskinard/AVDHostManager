@@ -138,6 +138,7 @@
           <DataGridTextColumn Header="C: free" Binding="{Binding DiskText}" Width="86"/>
           <DataGridTextColumn Header="Deep check" Binding="{Binding DeepAge}" Width="90"/>
           <DataGridTextColumn Header="Intune" Binding="{Binding IntuneText}" Width="130"/>
+          <DataGridTextColumn Header="Last connection" Binding="{Binding ConnectionText}" Width="110"/>
           <DataGridTextColumn Header="Agent" Binding="{Binding AgentVersion}" Width="110"/>
         </DataGrid.Columns>
       </DataGrid>
@@ -201,6 +202,23 @@
               <TextBlock Text="Deep check" Style="{StaticResource SectionHeader}"/>
               <TextBlock Text="{Binding DeepCheckText}" Foreground="#4B5563" TextWrapping="Wrap" Margin="0,0,0,4"/>
               <ItemsControl ItemsSource="{Binding DeepFields}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid Margin="0,1">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="*"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Label}" Foreground="#6B7280"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <TextBlock Text="Connections" Style="{StaticResource SectionHeader}"/>
+              <TextBlock Text="{Binding ConnectionCheckText}" Foreground="#4B5563" TextWrapping="Wrap" Margin="0,0,0,4"/>
+              <ItemsControl ItemsSource="{Binding ConnectionFields}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Grid Margin="0,1">

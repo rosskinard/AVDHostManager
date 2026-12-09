@@ -36,6 +36,9 @@ $script:AhmStateCatalogue = @{
     IntuneNoncompliant      = @{ Severity = 'Warning'; Title = 'Not compliant in Intune'; Remediations = @('SyncIntuneCloud', 'SyncIntune') }
     IntuneSyncStale         = @{ Severity = 'Warning'; Title = 'No recent Intune check-in'; Remediations = @('SyncIntuneCloud', 'SyncIntune') }
     IntuneDuplicate         = @{ Severity = 'Info'; Title = 'Several Intune devices with this name'; Remediations = @() }
+    # From Log Analytics (WVDErrors / WVDConnections).
+    ConnectionFailing       = @{ Severity = 'Warning'; Title = 'Last connection attempt failed'; Remediations = @() }
+    ConnectionErrorsRecent  = @{ Severity = 'Info'; Title = 'Recent connection errors'; Remediations = @() }
     IntunePrimaryUser       = @{ Severity = 'Info'; Title = 'Intune primary user differs from the assigned user'; Remediations = @() }
     AgentServiceDown        = @{ Severity = 'Critical'; Title = 'AVD agent service not running'; Remediations = @('RestartAgentServices', 'ReinstallAgent') }
     AgentNotRegistered      = @{ Severity = 'Critical'; Title = 'AVD agent not registered'; Remediations = @('ReinstallAgent', 'ReRegisterHost') }

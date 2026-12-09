@@ -219,6 +219,11 @@ function New-AhmHostRows {
             IntuneFindings  = @()
             IntuneFields    = @()
             IntuneCheckText = 'Not read.'
+            Connection          = $null
+            ConnectionText      = ''
+            ConnectionFindings  = @()
+            ConnectionFields    = @()
+            ConnectionCheckText = 'Not read.'
             DetailFields    = @(
                 [pscustomobject]@{ Label = 'Assigned user'; Value = if ($sh.AssignedUser) { $sh.AssignedUser } else { '(none)' } }
                 [pscustomobject]@{ Label = 'AVD status'; Value = $sh.Status }

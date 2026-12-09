@@ -253,5 +253,6 @@ function Get-AhmPoolSnapshot {
         DeepResults = $deep
         Access      = $null
         Intune      = @{}
+        Connections = $null
     }
 }

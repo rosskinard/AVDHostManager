@@ -417,6 +417,7 @@ function Start-AhmRefresh {
         $snapshot = Get-AhmPoolSnapshot -HostPool $HostPool -Settings $Settings
         # Intune first, so the fixes its findings offer get the same permission check as the rest.
         Update-AhmSnapshotIntune -Snapshot $snapshot -Settings $Settings
+        Update-AhmSnapshotConnections -Snapshot $snapshot -Settings $Settings
         try {
             $access = Get-AhmAccess -HostPool $HostPool -VmResourceId @($snapshot.Rows | ForEach-Object VmResourceId)
             Set-AhmRowAccess -Rows $snapshot.Rows -Access $access -HostPool $HostPool

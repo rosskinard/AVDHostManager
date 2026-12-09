@@ -4,8 +4,9 @@ Status: design agreed in a grilling session on 2026-12-08. Slice 1 (read-only qu
 slice 2 (remediation engine, 15 remediations, batches with waves, audit log, permission probe, credential
 providers Prompt/KeyVault/SecretManagement) built, and slice 3 (deep tier: Run Command health
 checks, deep-check cache, "Ready" state, disk cleanup, on-VM Intune sync), slice 4 (user lookup,
-§8), slice 5 (reports, §9), slice 6 (agent update window, Q26) and slice 7 (Intune through Graph,
-§7). None tested against real Azure yet. Not built: Log Analytics (including the connection errors in the user lookup).
+§8), slice 5 (reports, §9), slice 6 (agent update window, Q26) slice 7 (Intune through Graph,
+§7) and slice 8 (Log Analytics, Q12). None tested against real Azure yet. Deferred by design:
+third-party app installs, BeyondTrust provider, shared audit sink.
 Decision numbers (Q1…Q37) refer to that session and are kept so later changes can cite them.
 
 ## 1. Purpose
@@ -63,6 +64,18 @@ Required modules: `Az.Accounts`, `Az.Resources`, `Az.Compute`, `Az.DesktopVirtua
   Every check is a standalone function so an unattended (scheduled / runbook) mode can be added later.
 - **Log Analytics (Q12):** if the host pool's diagnostic settings point at a workspace, query `WVDErrors`
   / `WVDConnections` for real connection-failure reasons. Otherwise fall back to on-VM checks.
+  As built (slice 8, `LogAnalytics/LogAnalytics.ps1`): the workspace comes from the pool's diagnostic
+  settings (`Connection` and `Error` categories, or `allLogs`). Queries run through ARM
+  (`{workspace}/api/query`), so Log Analytics Reader on the workspace is enough; no extra sign-in.
+  Every refresh (setting `LogAnalytics.Enabled`, window `LogAnalytics.Hours`, default 24) runs two KQL
+  queries limited to the pool's host names and assigned users: `WVDErrors` (connection errors, plus any
+  error of those users) joined to `WVDConnections` for the session host, and the last `Connected` per
+  host. Errors without a session host (AVD had not picked one yet) count against the user's desktop.
+  `ConnectionFailing` (Warning): the last attempt failed, with code, message and, for Azure-side
+  errors, the correlation id for Microsoft. `ConnectionErrorsRecent` (Info): failures followed by a
+  successful connection. Grid column "Last connection"; Connections section in the side panel; CSV and
+  HTML columns. No workspace, logs off, or no permission: the side panel says so; failures never stop
+  a refresh.
 
 ### 4.2 "Ready" definition
 
@@ -190,6 +203,9 @@ One search box accepts a **full name, email/UPN or VM name**. Full names are res
 the tool says so and falls back to UPN / VM name. The result walks the "resource not available" causes:
 no host assigned, host in drain, host unavailable, deallocated without Start VM on Connect, user not in
 app group, user assigned in both pools — plus matching Log Analytics connection errors.
+Slice 8 adds, per pool the user has a desktop in, one check from Log Analytics: "Last connection
+attempt failed" (Warning), "Earlier connection errors" (Info), "No connection errors" (OK, with the
+last successful connection) or "No connection logs" (Info). Feed errors for the user are included.
 
 As built (slice 4, `Lookup/UserLookup.ps1`, read-only):
 
@@ -252,6 +268,7 @@ src/AVDHostManager/
   Audit/  Settings/  Demo/
   HostPool/        agent update window (read, validate, change)
   Intune/          Intune devices through Graph: lookup, findings, cloud sync
+  LogAnalytics/    workspace discovery, WVDErrors / WVDConnections queries, connection findings
   Reporting/       CSV and HTML reports
   RemoteScripts/   scripts executed on VMs via Run Command (self-contained, return JSON)
   UI/              XAML + code-behind

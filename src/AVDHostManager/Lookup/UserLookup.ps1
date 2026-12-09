@@ -2,7 +2,7 @@
 # The result walks the usual "resource not available" causes for that user across every personal host
 # pool: no desktop assigned, assigned in more than one pool, not in the desktop application group (or the
 # group is in no workspace), and every health finding on the user's desktop(s).
-# Reads only. Log Analytics connection errors are not read yet.
+# Reads only. Connection errors come from the host pool's Log Analytics workspace when it has one.
 
 $script:AhmDesktopUserRoleId = '1d18fff3-a72a-46b5-b4a9-0b38a3cd7e63'   # Desktop Virtualization User
 $script:AhmLookupSeverityRank = @{ Critical = 0; Warning = 1; Info = 2; OK = 3 }
@@ -310,7 +310,9 @@ function Get-AhmUserDiagnosis {
         # Host pool id -> Get-AhmUserPoolAccess result.
         [hashtable] $Access = @{},
         # Host pool id -> number of unassigned hosts that accept new sessions.
-        [hashtable] $FreeHosts = @{}
+        [hashtable] $FreeHosts = @{},
+        # Host pool id -> Get-AhmUserConnection result (Log Analytics).
+        [hashtable] $Connections = @{}
     )
     $checks = [System.Collections.Generic.List[object]]::new()
     $rows = @($Rows | Where-Object { $_ })
@@ -373,8 +375,14 @@ function Get-AhmUserDiagnosis {
         }
     }
 
+    foreach ($poolId in $byPool.Keys) {
+        if ($Upn -and $Connections[$poolId]) { $checks.Add((Get-AhmLookupConnectionCheck -Activity $Connections[$poolId] -Upn $Upn -Pool $byPool[$poolId][0].LookupPool)) }
+    }
+
     foreach ($row in $rows) {
         $findings = @($row.Findings)
+        # Connection history is reported once per pool above, from the user's point of view.
+        if ($Connections[$row.LookupPool.Id]) { $findings = @($findings | Where-Object { $_.Id -notin 'ConnectionFailing', 'ConnectionErrorsRecent' }) }
         foreach ($finding in $findings) {
             $checks.Add((New-AhmLookupCheck $finding.Severity $finding.Title $finding.Detail $row.VmName))
         }
@@ -392,7 +400,7 @@ function Get-AhmLookupVerdict {
     $warning = @($Checks | Where-Object Severity -eq 'Warning').Count
     if ($critical) { return [pscustomobject]@{ Severity = 'Critical'; Text = "$critical problem(s) found that stop $Who from connecting." } }
     if ($warning) { return [pscustomobject]@{ Severity = 'Warning'; Text = "Nothing certainly stops $Who from connecting, but $warning warning(s) could." } }
-    [pscustomobject]@{ Severity = 'OK'; Text = "No cause found on the Azure side for $Who. If they still cannot connect, look at their client and network (connection errors from Log Analytics are not read yet)." }
+    [pscustomobject]@{ Severity = 'OK'; Text = "No cause found on the Azure side for $Who. If they still cannot connect, look at their client and network or at the connection errors in Log Analytics if the host pool sends none here)." }
 }
 
 function Invoke-AhmUserLookup {
@@ -414,7 +422,8 @@ function Invoke-AhmUserLookup {
         [scriptblock] $DirectorySearch = { param($Text) Find-AhmDirectoryUser -Text $Text },
         [scriptblock] $HostIndexProvider = { param($Pools) Get-AhmUserLookupHostIndex -HostPools $Pools },
         [scriptblock] $RowProvider = { param($Pool, $SessionHosts, $Settings) New-AhmLookupRows -HostPool $Pool -SessionHosts $SessionHosts -Settings $Settings },
-        [scriptblock] $AccessProvider = { param($Pool, $User) Get-AhmUserPoolAccess -HostPool $Pool -User $User }
+        [scriptblock] $AccessProvider = { param($Pool, $User) Get-AhmUserPoolAccess -HostPool $Pool -User $User },
+        [scriptblock] $ConnectionProvider = { param($Pool, $Upn, $HostNames, $Hours) Get-AhmUserConnection -HostPool $Pool -Upn $Upn -HostNames $HostNames -Hours $Hours }
     )
     $text = $Query.Trim()
     if (-not $text -and -not $User) { throw 'Type a name, an email address or a VM name.' }
@@ -511,8 +520,20 @@ function Invoke-AhmUserLookup {
         }
     }
 
+    # Connection history for each pool the user has a desktop in.
+    $connections = @{}
+    $logs = $Settings.LogAnalytics
+    if ($result.Upn -and -not ($logs -and $logs.Enabled -eq $false)) {
+        $hours = if ($logs -and $logs.Hours) { [int]$logs.Hours } else { 24 }
+        foreach ($group in @($rows | Group-Object { $_.LookupPool.Id })) {
+            $pool = $group.Group[0].LookupPool
+            try { $connections[$pool.Id] = & $ConnectionProvider $pool $result.Upn @($group.Group.HostName) $hours }
+            catch { $connections[$pool.Id] = [pscustomobject]@{ Status = 'Error'; Message = "Connection logs could not be read: $($_.Exception.Message)"; Hours = $hours; Errors = @(); Connected = @() } }
+        }
+    }
+
     $result.Rows = @($rows | Sort-Object StateRank, VmName)
-    $result.Checks = @(Get-AhmUserDiagnosis -Upn $result.Upn -Pools $pools -Rows $result.Rows -Access $access -FreeHosts $free)
+    $result.Checks = @(Get-AhmUserDiagnosis -Upn $result.Upn -Pools $pools -Rows $result.Rows -Access $access -FreeHosts $free -Connections $connections)
     $result.Verdict = Get-AhmLookupVerdict -Checks $result.Checks -Who $result.Who
     $result.Errors = $errors.ToArray()
     $result
