@@ -3,8 +3,9 @@
 Status: design agreed in a grilling session on 2026-12-08. Slice 1 (read-only quick-tier dashboard) and
 slice 2 (remediation engine, 15 remediations, batches with waves, audit log, permission probe, credential
 providers Prompt/KeyVault/SecretManagement) built, and slice 3 (deep tier: Run Command health
-checks, deep-check cache, "Ready" state, disk cleanup, on-VM Intune sync). None tested against real
-Azure yet. Not built: Intune state through Graph, user lookup, reports, agent update window, Log Analytics.
+checks, deep-check cache, "Ready" state, disk cleanup, on-VM Intune sync), and slice 4 (user lookup,
+§8). None tested against real Azure yet. Not built: Intune state through Graph, reports, agent update
+window, Log Analytics (including the connection errors in the user lookup).
 Decision numbers (Q1…Q37) refer to that session and are kept so later changes can cite them.
 
 ## 1. Purpose
@@ -169,6 +170,31 @@ the tool says so and falls back to UPN / VM name. The result walks the "resource
 no host assigned, host in drain, host unavailable, deallocated without Start VM on Connect, user not in
 app group, user assigned in both pools — plus matching Log Analytics connection errors.
 
+As built (slice 4, `Lookup/UserLookup.ps1`, read-only):
+
+- **Search order.** Text without `@` is first matched against VM / host names in every personal pool
+  (exact, then a unique prefix); a VM hit looks up its assigned user. Otherwise Entra ID is searched
+  through Microsoft Graph with the Az sign-in (`Invoke-AzRestMethod -Uri https://graph.microsoft.com/...`):
+  email → `userPrincipalName eq` or `mail eq`; name → `startswith` on display name, UPN and mail, plus
+  first name + surname in either order ("Anna Smith", "Smith, Anna"). Up to 25 matches; more than one →
+  picker (name, UPN, mail, department). If Graph refuses (401/403) or finds nobody, an email is still
+  checked as a UPN, and other text is matched against the start of the assigned users' UPNs.
+- **Desktops** are found by listing session hosts in every personal pool (`Get-AzWvdSessionHost`, not
+  Resource Graph, so the assignment is authoritative) and comparing `AssignedUser` with the UPN. Each
+  desktop gets the normal quick-tier row (its own sessions and VM state) plus cached deep results.
+- **Application group access:** the pool's desktop application groups come from Resource Graph
+  (`properties.hostPoolArmPath`); role assignments at each group (`atScope()`, so inherited ones count)
+  are filtered to Desktop Virtualization User (`1d18fff3-…`); the user matches directly or through a
+  group (`checkMemberObjects`, transitive). Custom roles with the same data action are not recognised.
+  An application group with no `workspaceArmPath` is reported, as its desktop shows in no client.
+- **Checks** (Critical / Warning / Info / OK): no desktop assigned — but in a pool with automatic
+  assignment that the user can reach, a Warning if it has a free host (unassigned, accepting sessions),
+  Critical if not; desktops in more than one pool (Warning); more than one in a pool (Info); not in the
+  desktop application group / pool has none / group in no workspace (Critical); access not confirmed
+  (Info); every health finding of each desktop; an unassigned VM searched by name (Critical).
+- A result window lists the checks worst first, the desktops with "Show in grid" (switches pool if
+  needed and selects the host, where the fixes are) and "Copy as text".
+
 ## 9. Audit, settings, reports
 
 - **Audit (Q13):** every action writes a structured local log (operator, VM, action, parameters, result,
@@ -189,6 +215,7 @@ src/AVDHostManager/
   Discovery/       Resource Graph queries, host pool / session host / VM model
   Health/          state catalogue + quick (control-plane) checks; deep checks to come
   Permissions/     permission probe, greying of fix buttons
+  Lookup/          user lookup: Entra (Graph) search, application group access, diagnosis
   Remediation/     catalogue, engine (dry run, session safety, power restore), batches and waves
   Credentials/     provider interface + Prompt, KeyVault, SecretManagement
   Audit/  Settings/  Demo/  (Reporting/ to come)

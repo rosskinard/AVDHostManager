@@ -1,6 +1,6 @@
 @{
     RootModule           = 'AVDHostManager.psm1'
-    ModuleVersion        = '0.3.0'
+    ModuleVersion        = '0.4.0'
     GUID                 = '6f3b7d2e-8a41-4c55-9b0e-2d7c1f4a9e63'
     Author               = 'AVD Host Manager contributors'
     Description          = 'Health checks and remediation for personal (single-session, persistent) Azure Virtual Desktop host pools.'
@@ -12,6 +12,9 @@
         'Read-AhmDeepCache'
         'Add-AhmDeepResult'
         'Get-AhmDeepFinding'
+        'Invoke-AhmUserLookup'
+        'Find-AhmDirectoryUser'
+        'Get-AhmUserPoolAccess'
         'Show-AhmMainWindow'
         'New-AhmMainWindow'
         'Connect-AhmAzure'

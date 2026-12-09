@@ -30,8 +30,13 @@ The launcher offers to install the Az modules it needs for your user account.
   permission-aware buttons. Not yet tested against real Azure.
 - Slice 3: deep health checks through a read-only Run Command (disk, restart, updates, Intune,
   agent, SxS, logons, join), a "Ready" state, cached results, disk cleanup and Intune sync fixes.
+- Slice 4: "Find user…" — search by name, email or VM name across every personal host pool and see why
+  that person's desktop may not be available (no desktop, desktops in two pools, not in the desktop
+  application group, application group in no workspace, plus every health finding on their desktops).
 
-User lookup ("resource not available"), reports and the agent update window come next.
+Reports and the agent update window come next. Nothing has been tested against real Azure yet.
+
+![Find user window (demo data)](docs/images/user-lookup.png)
 
 - Design: [docs/DESIGN.md](docs/DESIGN.md)
 - Testing on the work laptop: [docs/HANDOFF.md](docs/HANDOFF.md)

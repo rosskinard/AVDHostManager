@@ -223,3 +223,130 @@ function New-AhmDemoDeepResult {
     if ($result.Outcome -eq 'Checked') { $result.Data = $data | ConvertTo-Json -Depth 6 -Compress | ConvertFrom-Json }
     $result
 }
+
+# --- Demo user lookup ---------------------------------------------------------------------------------
+
+function Get-AhmDemoLookupData {
+    <#
+    .SYNOPSIS
+    Sample directory, second (image-test) host pool and access data for the demo user lookup. No real data.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] $Snapshot, [hashtable] $Settings = (Get-AhmDefaultSettings))
+    $main = $Snapshot.HostPool
+    $test = [pscustomobject]@{
+        Id               = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-demo-avd-test/providers/Microsoft.DesktopVirtualization/hostPools/hp-demo-imagetest'
+        Name             = 'hp-demo-imagetest'
+        ResourceGroup    = 'rg-demo-avd-test'
+        SubscriptionId   = '00000000-0000-0000-0000-000000000000'
+        SubscriptionName = 'Demo subscription'
+        Location         = 'eastus'
+        HostPoolType     = 'Personal'
+        AssignmentType   = 'Direct'
+        MaxSessionLimit  = 1
+        StartVMOnConnect = $true
+        AgentUpdateType  = 'Scheduled'
+        IsPersonal       = $true
+        Display          = 'hp-demo-imagetest   ·   rg-demo-avd-test   ·   Demo subscription   (sample data)'
+    }
+    $now = [datetime]::UtcNow
+    $testHosts = foreach ($spec in @(@{ Name = 'avd-test-001'; User = 'user002@contoso.example' }, @{ Name = 'avd-test-002'; User = '' })) {
+        $vmId = "/subscriptions/$($test.SubscriptionId)/resourceGroups/rg-demo-avd-test/providers/Microsoft.Compute/virtualMachines/$($spec.Name)"
+        [pscustomobject]@{
+            Id = "$($test.Id)/sessionHosts/$($spec.Name).corp.example"; HostName = "$($spec.Name).corp.example"; VmName = $spec.Name; HostPoolName = $test.Name
+            Status = 'Available'; AllowNewSession = $true; AssignedUser = $spec.User; AgentVersion = '1.0.10583.1300'; SxSStackVersion = 'rdp-sxs250825001'
+            OSVersion = '10.0.26100.4652'; LastHeartBeat = $now.AddSeconds(-30); StatusTimestamp = $now.AddDays(-1); UpdateState = 'Succeeded'; UpdateErrorMessage = ''
+            ResourceId = $vmId; SessionCount = 0; HealthChecks = @()
+        }
+    }
+    $testVms = foreach ($sh in $testHosts) {
+        [pscustomobject]@{ Id = $sh.ResourceId.ToLowerInvariant(); Name = $sh.VmName; PowerState = 'running'; ProvisioningState = 'Succeeded'; VmSize = 'Standard_D4as_v5' }
+    }
+
+    $items = @($Snapshot.Rows | ForEach-Object { [pscustomobject]@{ HostPool = $main; SessionHost = $_ } }) +
+    @($testHosts | ForEach-Object { [pscustomobject]@{ HostPool = $test; SessionHost = $_ } })
+
+    $first = 'Anna', 'Ben', 'Carla', 'David', 'Emma', 'Farid', 'Grace', 'Hugo', 'Ines', 'Jamal', 'Kira', 'Liam'
+    $last = 'Smith', 'Jones', 'Garcia', 'Chen', 'Novak', 'Okafor', 'Rossi', 'Berg', 'Moreau'
+    $departments = 'Finance', 'Engineering', 'Sales', 'HR'
+    $upns = @($items | ForEach-Object { $_.SessionHost.AssignedUser } | Where-Object { $_ } | Sort-Object -Unique) + 'newhire@contoso.example'
+    $directory = foreach ($upn in $upns) {
+        $number = if ($upn -match '(\d+)@') { [int]$Matches[1] } else { 0 }
+        $name = switch -Wildcard ($upn) {
+            'contractor7@*' { 'Casey Contractor' }
+            'newhire@*' { 'Nora Newhire' }
+            default { "$($first[$number % $first.Count]) $($last[$number % $last.Count])" }
+        }
+        [pscustomobject]@{
+            Id = "demo-$($upn.Split('@')[0])"; DisplayName = $name; Upn = $upn; Mail = $upn; Department = $departments[$number % $departments.Count]
+            JobTitle = ''; Enabled = $true; Display = "$name   ·   $upn   ·   $($departments[$number % $departments.Count])"
+        }
+    }
+
+    [pscustomobject]@{
+        Pools     = @($main, $test)
+        Items     = $items
+        TestPool  = $test
+        TestHosts = @($testHosts)
+        TestVms   = @($testVms)
+        Directory = @($directory)
+    }
+}
+
+function Invoke-AhmDemoUserLookup {
+    <#
+    .SYNOPSIS
+    The user lookup against demo data: same flow and diagnosis as the real one, nothing sent to Azure.
+    In the demo, user003 is not in the application group, user002 also has a desktop in the image-test
+    pool and newhire@contoso.example has no desktop yet.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [AllowEmptyString()] [string] $Query,
+        [Parameter(Mandatory)] $Snapshot,
+        [hashtable] $Settings = (Get-AhmDefaultSettings),
+        $User
+    )
+    $data = Get-AhmDemoLookupData -Snapshot $Snapshot -Settings $Settings
+    $directory = {
+        param($Text)
+        $text = $Text.Trim()
+        $words = @(($text -replace ',', ' ') -split '\s+' | Where-Object { $_ })
+        $users = @($data.Directory | Where-Object {
+                if ($text -like '*@*') { return $_.Upn -eq $text -or $_.Mail -eq $text }
+                $given, $surname = $_.DisplayName -split ' ', 2
+                ($_.DisplayName -like "$text*") -or ($_.Upn -like "$text*") -or
+                ($words.Count -eq 2 -and (($given -like "$($words[0])*" -and $surname -like "$($words[1])*") -or ($given -like "$($words[1])*" -and $surname -like "$($words[0])*")))
+            } | Sort-Object DisplayName)
+        [pscustomobject]@{ Status = if ($users) { 'Found' } else { 'NotFound' }; Users = $users; Message = '' }
+    }.GetNewClosure()
+    $hostIndex = { param($Pools) [pscustomobject]@{ Items = $data.Items; Errors = @() } }.GetNewClosure()
+    $rowProvider = {
+        param($Pool, $SessionHosts, $Settings)
+        if ($Pool.Id -eq $data.TestPool.Id) { return @(New-AhmHostRows -HostPool $Pool -SessionHosts $SessionHosts -Vms $data.TestVms -Settings $Settings) }
+        $names = @($SessionHosts.HostName)
+        @($Snapshot.Rows | Where-Object { $_.HostName -in $names })
+    }.GetNewClosure()
+    $accessProvider = {
+        param($Pool, $User)
+        $upn = if ($User) { $User.Upn } else { '' }
+        $groups = if ($Pool.Id -eq $data.TestPool.Id) { @('hp-demo-imagetest-DAG') } else { @('hp-demo-personal-DAG') }
+        $status = if (-not $User) { 'Unknown' }
+        elseif ($Pool.Id -eq $data.TestPool.Id) { if ($upn -eq 'user002@contoso.example') { 'Direct' } else { 'None' } }
+        elseif ($upn -eq 'user003@contoso.example') { 'None' }
+        else { 'Group' }
+        $message = switch ($status) {
+            'Direct' { "Assigned directly to $($groups -join ', ')." }
+            'Group' { "Assigned to $($groups -join ', ') through a group." }
+            'None' { "Not assigned to $($groups -join ', '), directly or through any of its 1 group(s)." }
+            default { 'The user could not be found in Entra ID, so application group access was not checked.' }
+        }
+        [pscustomobject]@{ HostPoolId = $Pool.Id; Status = $status; AppGroups = $groups; NoWorkspace = @(); Message = $message }
+    }.GetNewClosure()
+    $params = @{
+        Query = $Query; HostPools = $data.Pools; Settings = $Settings
+        DirectorySearch = $directory; HostIndexProvider = $hostIndex; RowProvider = $rowProvider; AccessProvider = $accessProvider
+    }
+    if ($User) { $params.User = $User }
+    Invoke-AhmUserLookup @params
+}

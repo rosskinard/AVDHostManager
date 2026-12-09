@@ -13,6 +13,27 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-08 — Mac — **Slice 4 built: user lookup.** "Find user…" (toolbar) opens a window: type a full
+  name, an email address or a VM name. Every personal host pool is searched (a VM name first, then Entra
+  ID through Microsoft Graph with the Az sign-in; several matches → pick one). The result lists, worst
+  first: no desktop assigned (with automatic assignment: is there a free host?), desktops in more than
+  one pool, not in the desktop application group (direct or through a group, Desktop Virtualization User
+  role only), pool without a desktop application group, application group in no workspace, and every
+  health finding on each desktop. Desktops have "Show in grid"; "Copy as text" copies the diagnosis.
+  Read-only. Log Analytics connection errors are not read yet. If Graph refuses, an email is still
+  checked as a UPN and other text is matched against the start of assigned UPNs. 166 mocked tests +
+  smoke test pass. Demo: `user003@contoso.example` (not in the app group), `user002@contoso.example`
+  (two pools), `Nora` (no desktop yet, automatic assignment), `Anna` (several matches).
+  **Next on the work laptop (all read-only, production allowed):**
+  1. `./tests/Invoke-Tests.ps1` passes.
+  2. Look up yourself by email, by full name and by your VM name; the three must give the same result.
+  3. Look up a few people with a known complaint and compare with what was actually wrong.
+  4. Directory access: does the name search work for your account? If it reports "not allowed to read
+     users", record that (and whether `Get-AzADUser -First 1` works in the same session).
+  5. App group check: for a user you know is assigned through a group, the result must say "through a
+     group". If it says "Not in the desktop application group" for someone who can connect, record how
+     they are assigned (custom role? assignment at the host pool or workspace?), sanitized.
+  6. Time a lookup in production (~300 hosts are listed per search) and note it.
 - 2026-12-08 — Mac — **Slice 3 built: deep health checks.** "Deep check…" runs a read-only script
   (`RemoteScripts/Get-DeepHealth.ps1`) on the selected hosts, the hosts with issues, or every running host,
   20 at a time (`Concurrency.DeepScan`). It reads the VM's instance view first (Azure VM agent status,
@@ -210,7 +231,10 @@ Verify these during the first live sessions and record the answers (sanitized) u
 - Whether VMs have outbound access to Microsoft's AVD agent download links (`go.microsoft.com/fwlink/...`;
   confirm the current link IDs from Microsoft's "register session hosts" documentation).
 - Whether the host pools send diagnostics to a Log Analytics workspace (AVD Insights).
-- Whether operators can read the Entra user directory (`Get-AzADUser`) for full-name search.
+- Whether operators can read the Entra user directory through Graph with the Az token (full-name search
+  and group membership in the user lookup).
+- How users are given access to the desktop application groups (built-in Desktop Virtualization User
+  role directly, through groups, or a custom role — the lookup only recognises the built-in role).
 - Whether the operator's Graph access allows reading Intune device status and triggering Sync.
 - Run Command throughput and throttling at 20–25 concurrent VMs (read-only deep scan of production is
   allowed and is the realistic load test).

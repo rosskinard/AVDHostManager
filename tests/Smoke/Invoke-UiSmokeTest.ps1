@@ -96,6 +96,42 @@ $ui.HostGrid.SelectedItem = $diskRow
 $window.UpdateLayout()
 Assert (@($ui.DetailContent.DataContext.DeepFields).Count -gt 5) 'Detail pane should list the deep check fields.'
 
+# User lookup: the window opens, a demo search diagnoses the user, candidates show for a shared first name,
+# and "Show in grid" selects the host in the main window.
+Assert ($ui.FindUserButton.IsEnabled) 'Find user button should be enabled in demo mode.'
+& $module { Show-AhmUserLookupWindow }
+$lookup = $ui.Lookup
+Assert ($null -ne $lookup -and $lookup.Window.IsVisible) 'Find user window did not open.'
+if ($lookup) {
+    $lookup.Window.Left = -20000; $lookup.Window.Top = -20000
+    & $module { Start-AhmUserLookup -Query 'user003@contoso.example' }
+    $lookup.Window.UpdateLayout()
+    Assert ($lookup.ResultPanel.Visibility -eq 'Visible') 'Lookup result panel did not appear.'
+    Assert ($lookup.VerdictText.Text -match 'problem') "Lookup verdict is '$($lookup.VerdictText.Text)'."
+    Assert (@($lookup.CheckList.ItemsSource)[0].Title -eq 'Not in the desktop application group') 'Lookup should flag the demo user who is not in the application group.'
+    & $module { Start-AhmUserLookup -Query 'Anna' }
+    Assert ($lookup.CandidatePanel.Visibility -eq 'Visible') 'Several matches should show the candidate list.'
+    & $module { Start-AhmUserLookup -Query 'user002@contoso.example' }
+    $lookupRows = @($lookup.HostList.ItemsSource)
+    Assert ($lookupRows.Count -eq 2) "user002 should have 2 desktops, found $($lookupRows.Count)."
+    $inPool = $lookupRows | Where-Object LookupPoolName -eq 'hp-demo-personal' | Select-Object -First 1
+    & $module { param($Row) Show-AhmHostInGrid -Row $Row } $inPool
+    Assert ($ui.HostGrid.SelectedItem.HostName -eq $inPool.HostName) 'Show in grid did not select the host.'
+    Assert ((& $module { param($R) Format-AhmLookupText -Result $R } $lookup.Result) -match 'Assigned in more than one host pool') 'Copied lookup text is missing a check.'
+    if ($ScreenshotPath) {
+        $lookup.Window.UpdateLayout()
+        $lookupShot = [IO.Path]::ChangeExtension($ScreenshotPath, $null).TrimEnd('.') + '-lookup.png'
+        $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new([int]$lookup.Window.ActualWidth, [int]$lookup.Window.ActualHeight, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+        $bitmap.Render($lookup.Window.Content)
+        $encoder = [System.Windows.Media.Imaging.PngBitmapEncoder]::new()
+        $encoder.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+        $stream = [IO.File]::Create($lookupShot)
+        try { $encoder.Save($stream) } finally { $stream.Dispose() }
+    }
+    $lookup.Window.Close()
+    Assert ($null -eq $ui.Lookup) 'Closing the Find user window should clear its state.'
+}
+
 if ($ScreenshotPath) {
     $window.Left = 0; $window.Top = 0
     $window.UpdateLayout()
