@@ -13,6 +13,23 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-08 — Mac — **Slice 5 built: reports.** "Export…" (next to Audit log) saves the hosts the grid
+  shows — after its filter and search — as an HTML report or a CSV for Excel (pick the type in the Save
+  dialog). HTML: pool summary tiles and issue counts for the whole pool, problem hosts with every
+  finding, all exported hosts, and fixes from this computer's audit log for this pool in the last 30 days
+  (`Reports.RemediationDays`). CSV: one row per host with issue ids, details, free GB, UTC dates; cells
+  that Excel would treat as formulas are prefixed with '. 176 mocked tests + smoke test pass.
+  `docs/sample-report.html` is a demo-data example. **Reports contain company data (user and VM
+  names): never commit one, attach one to a report back, or paste one into chat.**
+  **Next on the work laptop (read-only, production allowed):**
+  1. `./tests/Invoke-Tests.ps1` passes.
+  2. Export the production pool as HTML with no filter; check the counts match the grid's badges and the
+     page opens without warnings in Edge. Print preview: does it fit on A4/Letter landscape?
+  3. Filter to "Not ready", export CSV, open in Excel: names and accents correct, dates readable, no
+     cell turned into a formula.
+  4. After a fix run on the test pool, export again: the fix appears under "Recent fixes".
+  5. Report back only what was wrong (sanitized), not the files.
+
 - 2026-12-08 — Mac — **Slice 4 built: user lookup.** "Find user…" (toolbar) opens a window: type a full
   name, an email address or a VM name. Every personal host pool is searched (a VM name first, then Entra
   ID through Microsoft Graph with the Az sign-in; several matches → pick one). The result lists, worst

@@ -26,6 +26,11 @@ function Get-AhmDefaultSettings {
             StaleHours     = 24
             TimeoutSeconds = 600
         }
+        Reports             = @{
+            # How far back the HTML report lists fixes from the audit log.
+            RemediationDays = 30
+            LastFolder      = ''
+        }
         AutoRefreshEnabled  = $true
         AutoRefreshMinutes  = 5
         ShowPooledHostPools = $false

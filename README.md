@@ -34,7 +34,10 @@ The launcher offers to install the Az modules it needs for your user account.
   that person's desktop may not be available (no desktop, desktops in two pools, not in the desktop
   application group, application group in no workspace, plus every health finding on their desktops).
 
-Reports and the agent update window come next. Nothing has been tested against real Azure yet.
+- Slice 5: reports — "Export…" saves the hosts shown in the grid (with its filter and search) as a
+  self-contained HTML report or a CSV file for Excel. [Sample report (demo data)](docs/sample-report.html).
+
+The agent update window comes next. Nothing has been tested against real Azure yet.
 
 ![Find user window (demo data)](docs/images/user-lookup.png)
 

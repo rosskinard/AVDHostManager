@@ -88,6 +88,8 @@
                 ToolTip="Look inside the VMs with a read-only Run Command: disk, restart, updates, Intune, agent, SxS, logons, join"/>
         <Button x:Name="FixButton" Content="Fix selected…" Padding="12,3" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
                 ToolTip="Choose a fix for the selected hosts. Ctrl+click or Shift+click to select several."/>
+        <Button x:Name="ExportButton" Content="Export…" Padding="12,3" Margin="8,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                ToolTip="Save the hosts shown in the grid (with the current filter and search) as an HTML report or a CSV file for Excel"/>
         <Button x:Name="AuditButton" Content="Audit log" Padding="12,3" Margin="8,0,0,0" ToolTip="Open the folder with the audit log of every action"/>
       </StackPanel>
     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">

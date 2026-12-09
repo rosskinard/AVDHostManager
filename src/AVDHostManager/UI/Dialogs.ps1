@@ -315,3 +315,53 @@ function Show-AhmDeepScanPicker {
     if (-not $dialog.ShowDialog()) { return $null }
     @($list.SelectedItem.Rows)
 }
+
+# --- Reports -----------------------------------------------------------------------------------------
+
+function Get-AhmGridFilterText {
+    <#
+    .SYNOPSIS
+    Describes the grid's current filter and search, for the report header. Empty when nothing is filtered.
+    #>
+    $ui = $script:Ui
+    $parts = [System.Collections.Generic.List[string]]::new()
+    if ($ui.StateFilterCombo.SelectedIndex -gt 0) { $parts.Add("shown: $($ui.StateFilterCombo.SelectedItem.Content)") }
+    if (-not [string]::IsNullOrWhiteSpace($ui.SearchBox.Text)) { $parts.Add("search: '$($ui.SearchBox.Text.Trim())'") }
+    $parts -join ', '
+}
+
+function Get-AhmReportFileName {
+    param([Parameter(Mandatory)] [string] $PoolName, [datetime] $Now = [datetime]::Now)
+    $safe = $PoolName -replace '[^\w\-\.]', '_'
+    "avd-$safe-$($Now.ToString('yyyyMMdd-HHmm'))"
+}
+
+function Save-AhmReportInteractive {
+    <#
+    .SYNOPSIS
+    Asks where to save, then writes the hosts visible in the grid as HTML or CSV.
+    #>
+    $ui = $script:Ui
+    if (-not $ui.Snapshot) { return }
+    $rows = @($ui.View | ForEach-Object { $_ })
+    if (-not $rows) { Show-AhmError 'No hosts are shown in the grid, so there is nothing to export. Clear the filter or search first.'; return }
+    $dialog = [Microsoft.Win32.SaveFileDialog]::new()
+    $dialog.Title = 'Export report'
+    $dialog.Filter = 'HTML report (*.html)|*.html|CSV for Excel (*.csv)|*.csv'
+    $dialog.FileName = Get-AhmReportFileName -PoolName $ui.Snapshot.HostPool.Name
+    $dialog.AddExtension = $true
+    $dialog.OverwritePrompt = $true
+    $folder = $ui.Settings.Reports.LastFolder
+    if ($folder -and (Test-Path -LiteralPath $folder)) { $dialog.InitialDirectory = $folder }
+    if (-not $dialog.ShowDialog($ui.Window)) { return }
+    try {
+        $operator = if ($ui.Demo) { 'demo mode' } else { $ui.AccountText.Text }
+        $file = Export-AhmReport -HostPool $ui.Snapshot.HostPool -Rows $rows -AllRows @($ui.Rows) -Path $dialog.FileName `
+            -FilterText (Get-AhmGridFilterText) -Operator $operator -SnapshotTime $ui.Snapshot.TakenAt -Settings $ui.Settings -NoAudit:$ui.Demo
+        $ui.Settings.Reports.LastFolder = Split-Path -Parent $file.FullName
+        $ui.StatusText.Text = "Saved $($rows.Count) host(s) to $($file.FullName)."
+        $answer = [System.Windows.MessageBox]::Show($ui.Window, "Saved $($rows.Count) host(s) to`n$($file.FullName)`n`nIt contains user and machine names from your organization. Open it now?", 'Report saved', 'YesNo', 'Information')
+        if ($answer -eq 'Yes') { Invoke-Item -LiteralPath $file.FullName }
+    }
+    catch { Show-AhmError "The report could not be saved: $($_.Exception.Message)" }
+}

@@ -3,9 +3,9 @@
 Status: design agreed in a grilling session on 2026-12-08. Slice 1 (read-only quick-tier dashboard) and
 slice 2 (remediation engine, 15 remediations, batches with waves, audit log, permission probe, credential
 providers Prompt/KeyVault/SecretManagement) built, and slice 3 (deep tier: Run Command health
-checks, deep-check cache, "Ready" state, disk cleanup, on-VM Intune sync), and slice 4 (user lookup,
-§8). None tested against real Azure yet. Not built: Intune state through Graph, reports, agent update
-window, Log Analytics (including the connection errors in the user lookup).
+checks, deep-check cache, "Ready" state, disk cleanup, on-VM Intune sync), slice 4 (user lookup,
+§8) and slice 5 (reports, §9). None tested against real Azure yet. Not built: Intune state through
+Graph, agent update window, Log Analytics (including the connection errors in the user lookup).
 Decision numbers (Q1…Q37) refer to that session and are kept so later changes can cite them.
 
 ## 1. Purpose
@@ -203,6 +203,16 @@ As built (slice 4, `Lookup/UserLookup.ps1`, read-only):
   concurrency, credential providers, waves, user-message text, layout, last pool).
 - **Reports (Q32):** export the current filtered grid to CSV and to a self-contained HTML report (pool
   summary, counts by state, problem VMs, recent remediations).
+  As built (slice 5, `Reporting/Reports.ps1`): "Export…" → Save dialog; the extension picks the format.
+  The exported rows are the ones the grid shows; the summary tiles and "Issues by type" always cover the
+  whole pool, and the report says "N of M (filter)". HTML: one file, inline CSS, no scripts or external
+  links, all text HTML-encoded, prints cleanly; sections: header (pool, RG, subscription, time, operator),
+  summary tiles, issues by type with host counts, problem hosts with every finding and its detail, all
+  exported hosts, recent fixes from this computer's audit log for this pool (last `Reports.RemediationDays`,
+  default 30; deep checks left out; dry runs marked). CSV: one row per host, UTF-8 with BOM for Excel,
+  UTC ISO dates, issue ids and details, free GB from the deep check; cells starting with = + - @ are
+  prefixed with ' (CSV injection). Reports hold company data and are written only where the operator
+  chooses; demo mode reads no audit log.
 
 ## 10. Source layout
 
@@ -218,7 +228,8 @@ src/AVDHostManager/
   Lookup/          user lookup: Entra (Graph) search, application group access, diagnosis
   Remediation/     catalogue, engine (dry run, session safety, power restore), batches and waves
   Credentials/     provider interface + Prompt, KeyVault, SecretManagement
-  Audit/  Settings/  Demo/  (Reporting/ to come)
+  Audit/  Settings/  Demo/
+  Reporting/       CSV and HTML reports
   RemoteScripts/   scripts executed on VMs via Run Command (self-contained, return JSON)
   UI/              XAML + code-behind
 tests/Unit/        Pester, Az cmdlets mocked

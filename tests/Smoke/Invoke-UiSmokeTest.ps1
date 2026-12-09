@@ -132,6 +132,21 @@ if ($lookup) {
     Assert ($null -eq $ui.Lookup) 'Closing the Find user window should clear its state.'
 }
 
+# Reports: Export is enabled, and the visible (filtered) rows export as HTML and CSV with no Azure calls.
+Assert ($ui.ExportButton.IsEnabled) 'Export button should be enabled once rows are loaded.'
+$ui.StateFilterCombo.SelectedIndex = 1   # Not ready
+$visibleRows = @($ui.View | ForEach-Object { $_ })
+$filterText = & $module { Get-AhmGridFilterText }
+Assert ($filterText -eq 'shown: Not ready') "Filter text is '$filterText'."
+$reportBase = Join-Path ([IO.Path]::GetTempPath()) "ahm-smoke-report-$([guid]::NewGuid())"
+$htmlFile = Export-AhmReport -HostPool $ui.Snapshot.HostPool -Rows $visibleRows -AllRows @($ui.Rows) -Path "$reportBase.html" -FilterText $filterText -Operator 'demo mode' -SnapshotTime $ui.Snapshot.TakenAt -Settings $ui.Settings -NoAudit
+$csvFile = Export-AhmReport -HostPool $ui.Snapshot.HostPool -Rows $visibleRows -Path "$reportBase.csv" -Settings $ui.Settings -NoAudit
+Assert ((Get-Content -LiteralPath $htmlFile.FullName -Raw) -match "Hosts in this report: $($visibleRows.Count) of $($rows.Count)") 'HTML report does not describe the filtered rows.'
+Assert (@(Import-Csv -LiteralPath $csvFile.FullName).Count -eq $visibleRows.Count) 'CSV row count does not match the visible rows.'
+if ($ScreenshotPath) { Copy-Item -LiteralPath $htmlFile.FullName -Destination ([IO.Path]::ChangeExtension($ScreenshotPath, $null).TrimEnd('.') + '-report.html') }
+Remove-Item "$reportBase.*" -ErrorAction SilentlyContinue
+$ui.StateFilterCombo.SelectedIndex = 0
+
 if ($ScreenshotPath) {
     $window.Left = 0; $window.Top = 0
     $window.UpdateLayout()
