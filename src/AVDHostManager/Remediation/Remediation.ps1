@@ -320,6 +320,14 @@ $script:AhmRemediationHandlers = @{
         $ctx.Message = 'The VM restarted.'
     }
 
+    StopVm                 = {
+        param($ctx)
+        $live = Get-AhmVmLiveState -VmResourceId $ctx.VmResourceId
+        if ($live.PowerState -in 'deallocated', 'stopped') { Stop-AhmRemediation "The VM is already $($live.PowerState)." }
+        Add-AhmStep $ctx 'Stop (deallocate) the VM' { Invoke-AhmVmAction -VmResourceId $ctx.VmResourceId -Action deallocate }
+        $ctx.Message = 'The VM is deallocated.'
+    }
+
     ReapplyVm              = {
         param($ctx)
         Add-AhmStep $ctx 'Reapply the VM' { Invoke-AhmVmAction -VmResourceId $ctx.VmResourceId -Action reapply }

@@ -212,7 +212,7 @@ function Show-AhmResultsWindow {
     <TextBlock x:Name="SummaryText" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="0,0,0,8"/>
     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
       <Button x:Name="CopyButton" Content="Copy as text" Padding="14,4" Margin="0,0,8,0"/>
-      <Button Content="Close" IsCancel="True" Padding="14,4"/>
+      <Button x:Name="CloseButton" Content="Close" Padding="14,4"/>
     </StackPanel>
     <DataGrid x:Name="ResultGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
               GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EEF0F3" RowDetailsVisibilityMode="VisibleWhenSelected"
@@ -256,6 +256,8 @@ function Show-AhmResultsWindow {
             $text = ($w.Tag | ForEach-Object { "$($_.VmName)`t$($_.Action)`t$($_.Outcome)`t$($_.Message)`n`t" + ($_.Steps -join "`n`t") }) -join "`n"
             Set-Clipboard -Value $text
         })
+    # Not IsCancel: this window is non-modal (.Show()), where IsCancel's DialogResult-on-click does nothing.
+    $window.FindName('CloseButton').Add_Click({ [System.Windows.Window]::GetWindow($this).Close() })
     $window.Show()
     $window
 }

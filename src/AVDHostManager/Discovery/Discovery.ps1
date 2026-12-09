@@ -189,18 +189,32 @@ resources
 | where tolower(resourceGroup) in ($groupList)
 | project id = tolower(id), name,
     powerState = tostring(properties.extended.instanceView.powerState.code),
+    powerStateDisplay = tostring(properties.extended.instanceView.powerState.displayStatus),
+    hibernationEnabled = tobool(properties.additionalCapabilities.hibernationEnabled),
     provisioningState = tostring(properties.provisioningState),
     vmSize = tostring(properties.hardwareProfile.vmSize)
 "@
     $rows = Invoke-AhmResourceGraph -Query $query -Subscription $subscriptions
     foreach ($row in $rows) {
             if (-not $ids.Contains([string]$row.id)) { continue }
+            $power = ([string]$row.powerState) -replace '^PowerState/', ''
+            $display = [string]$row.powerStateDisplay
+            # Microsoft's docs (states-billing) say a hibernated VM shows in the portal as "Hibernated
+            # (Deallocated)" rather than "Stopped (Deallocated)"; the underlying power state code stays
+            # "deallocated" either way (confirmed), but the exact displayStatus text for the hibernated
+            # case is not documented, so this is a best-effort match on it, kept alongside the raw
+            # capability flag and the raw display text for the work laptop to confirm against a real
+            # hibernated VM and correct here if it does not match (see HANDOFF.md Current state).
+            $isHibernated = $power -eq 'deallocated' -and $display -match 'hibernat'
             [pscustomobject]@{
-                Id                = [string]$row.id
-                Name              = [string]$row.name
-                PowerState        = ([string]$row.powerState) -replace '^PowerState/', ''
-                ProvisioningState = [string]$row.provisioningState
-                VmSize            = [string]$row.vmSize
+                Id                  = [string]$row.id
+                Name                = [string]$row.name
+                PowerState          = $power
+                PowerStateDisplay   = $display
+                HibernationEnabled  = [bool]$row.hibernationEnabled
+                IsHibernated        = $isHibernated
+                ProvisioningState   = [string]$row.provisioningState
+                VmSize              = [string]$row.vmSize
             }
     }
 }

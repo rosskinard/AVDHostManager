@@ -62,9 +62,13 @@ $targets = @($rows | Where-Object { $_.Findings.Id -contains 'DrainMode' -or $_.
 $owned = @($window.OwnedWindows)
 Assert ($owned.Count -eq 1) "Expected the results window to open, found $($owned.Count) owned windows."
 if ($owned.Count) {
-    $grid = $owned[0].FindName('ResultGrid')
+    $resultsWindow = $owned[0]
+    $grid = $resultsWindow.FindName('ResultGrid')
     Assert (@($grid.ItemsSource).Count -eq $targets.Count) "Results window shows $(@($grid.ItemsSource).Count) results for $($targets.Count) hosts."
-    $owned[0].Close()
+    # Click the button rather than calling Window.Close() directly, so a Close button that silently
+    # does nothing (IsCancel has no effect on a window shown with .Show(), not .ShowDialog()) is caught.
+    $resultsWindow.FindName('CloseButton').RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    Assert (-not $resultsWindow.IsVisible) 'The Close button on the fix results window did not close it.'
 }
 
 # Parallel batch path: a dry run of a non-disruptive control-plane fix needs no Azure, so it exercises
@@ -95,6 +99,31 @@ Assert ($ui.HostGrid.Items.Count -eq $rows.Count) 'Rows were lost while applying
 $ui.HostGrid.SelectedItem = $diskRow
 $window.UpdateLayout()
 Assert (@($ui.DetailContent.DataContext.DeepFields).Count -gt 5) 'Detail pane should list the deep check fields.'
+
+# The detail pane's Power buttons (Start/Stop/Restart VM) are rendered through a binding path
+# ({Binding PowerActions}) that a typo would not throw on, so walk the real visual tree rather than
+# trusting the row data alone: this is what actually reaches the screen and the generic click handler.
+function Find-SmokeButtons {
+    param($Node)
+    if (-not $Node) { return @() }
+    $buttons = [System.Collections.Generic.List[object]]::new()
+    $count = [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($Node)
+    for ($i = 0; $i -lt $count; $i++) {
+        $child = [System.Windows.Media.VisualTreeHelper]::GetChild($Node, $i)
+        if ($child -is [System.Windows.Controls.Button]) { $buttons.Add($child) }
+        # @(...) guards against PowerShell collapsing a zero-item pipeline output to $null.
+        $buttons.AddRange(@(Find-SmokeButtons $child))
+    }
+    $buttons
+}
+$powerButtons = @(Find-SmokeButtons $ui.DetailContent | Where-Object { $_.DataContext -and $_.DataContext.PSObject.Properties['Id'] -and $_.DataContext.Id -in 'StartVm', 'StopVm', 'RestartVm' })
+Assert ($powerButtons.Count -eq 3) "Expected 3 rendered Power buttons, found $($powerButtons.Count)."
+foreach ($button in $powerButtons) {
+    $expected = [bool]$button.DataContext.Allowed
+    Assert ($button.IsEnabled -eq $expected) "Power button '$($button.DataContext.Id)' IsEnabled is $($button.IsEnabled), row data says Allowed=$expected."
+}
+Assert (($powerButtons | Where-Object { $_.DataContext.Id -eq 'StartVm' }).IsEnabled -eq $false) 'Start VM should be disabled for a running demo host.'
+Assert (($powerButtons | Where-Object { $_.DataContext.Id -eq 'RestartVm' }).IsEnabled -eq $true) 'Restart VM should be enabled for a running demo host.'
 
 # User lookup: the window opens, a demo search diagnoses the user, candidates show for a shared first name,
 # and "Show in grid" selects the host in the main window.
@@ -128,7 +157,9 @@ if ($lookup) {
         $stream = [IO.File]::Create($lookupShot)
         try { $encoder.Save($stream) } finally { $stream.Dispose() }
     }
-    $lookup.Window.Close()
+    # Click the button rather than calling Window.Close() directly, so a Close button that silently
+    # does nothing (IsCancel has no effect on a window shown with .Show(), not .ShowDialog()) is caught.
+    $lookup.CloseButton.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
     Assert ($null -eq $ui.Lookup) 'Closing the Find user window should clear its state.'
 }
 
@@ -136,6 +167,17 @@ if ($lookup) {
 Assert (@($ui.Rows | Where-Object ConnectionText).Count -gt 0) 'No demo row shows a last connection.'
 Assert (@($ui.Rows | Where-Object { @($_.Findings).Id -contains 'ConnectionFailing' }).Count -eq 2) 'Demo should show two hosts whose last connection failed.'
 Assert (@($ui.Rows | Where-Object IntuneText).Count -eq $ui.Rows.Count) 'Every demo row should show an Intune status.'
+
+# Hibernation: a hibernated VM is deallocated by design, so it shows as "hibernated" (not plain
+# "deallocated") and is an Info finding only — never the Critical NoStartOnConnect problem.
+$hibernatedRow = $rows | Where-Object IsHibernated | Select-Object -First 1
+Assert ($null -ne $hibernatedRow) 'Expected a demo host that is hibernated.'
+if ($hibernatedRow) {
+    Assert ($hibernatedRow.PowerStateLabel -eq 'hibernated') "Hibernated row shows power '$($hibernatedRow.PowerStateLabel)'."
+    Assert ($hibernatedRow.PowerState -eq 'deallocated') "Hibernated row's raw PowerState should stay 'deallocated', shows '$($hibernatedRow.PowerState)'."
+    Assert (@($hibernatedRow.Findings).Id -contains 'VmHibernated') 'Hibernated row should carry the VmHibernated finding.'
+    Assert ($hibernatedRow.State -notin 'Critical', 'Warning') "Hibernation alone should not make a host $($hibernatedRow.State)."
+}
 
 # Agent updates: the dialog shows the demo schedule, flags an invalid one, and saves in demo mode only.
 Assert ($ui.AgentUpdateButton.IsEnabled) 'Agent updates button should be enabled once a pool is loaded.'

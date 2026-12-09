@@ -32,6 +32,7 @@
         'Get-AhmHostPool'
         'Get-AhmPoolSnapshot'
         'Get-AhmQuickFinding'
+        'Get-AhmPowerActions'
         'New-AhmHostRows'
         'Get-AhmSettings'
         'Save-AhmSettings'

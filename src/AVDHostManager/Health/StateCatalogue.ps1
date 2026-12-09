@@ -5,6 +5,7 @@ $script:AhmStateCatalogue = @{
     VmProvisioningFailed    = @{ Severity = 'Critical'; Title = 'VM provisioning failed'; Remediations = @('ReapplyVm', 'RedeployVm') }
     NoStartOnConnect        = @{ Severity = 'Critical'; Title = 'VM off and Start VM on Connect is off'; Remediations = @('StartVm', 'EnableStartVmOnConnect') }
     VmStoppedNotDeallocated = @{ Severity = 'Warning'; Title = 'VM stopped but not deallocated'; Remediations = @('StartVm') }
+    VmHibernated            = @{ Severity = 'Info'; Title = 'VM is hibernated'; Remediations = @('StartVm') }
     HeartbeatLost           = @{ Severity = 'Critical'; Title = 'Agent not responding'; Remediations = @('RestartAgentServices', 'RestartVm', 'ReinstallAgent') }
     HeartbeatStale          = @{ Severity = 'Warning'; Title = 'Agent heartbeat is old'; Remediations = @('RestartAgentServices', 'RestartVm') }
     AgentUpgradeFailed      = @{ Severity = 'Critical'; Title = 'Agent update failed'; Remediations = @('ReinstallAgent', 'ReRegisterHost') }

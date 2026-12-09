@@ -105,6 +105,8 @@ function New-AhmDemoSnapshot {
     & $newHost (++$n) @{} @{ ProvisioningState = 'Failed' }
     & $newHost (++$n) @{ Status = 'Shutdown' } @{ PowerState = 'deallocated' }
     $lastQuickHost = $hosts[$hosts.Count - 1]
+    # Hibernated: deallocated by design, Info only, not the NoStartOnConnect problem above.
+    & $newHost (++$n) @{ Status = 'Shutdown' } @{ PowerState = 'deallocated'; IsHibernated = $true; HibernationEnabled = $true; PowerStateDisplay = 'VM deallocated (Hibernated)' }
 
     # Hosts the quick tier calls OK but the deep check does not (one per deep state).
     $deepProblems = [ordered]@{

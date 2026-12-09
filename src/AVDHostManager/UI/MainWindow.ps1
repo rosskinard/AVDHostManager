@@ -5,7 +5,7 @@ $script:AhmControlNames = @(
     'AccountText', 'DeviceCodeCheck', 'SignInButton', 'TenantButton',
     'HostPoolCombo', 'ShowPooledCheck', 'RefreshButton', 'AutoRefreshCheck', 'SearchBox', 'StateFilterCombo', 'FindUserButton', 'DeepCheckButton', 'FixButton', 'ExportButton', 'AgentUpdateButton', 'IntuneButton', 'AuditButton',
     'TotalText', 'CriticalText', 'WarningText', 'OkText', 'SnapshotText',
-    'HostGrid', 'DetailEmptyText', 'DetailContent', 'BusyBar', 'StatusText'
+    'HostGrid', 'DetailEmptyText', 'DetailContent', 'BusyBar', 'StatusText', 'ElapsedText'
 )
 
 function Initialize-AhmWpf {
@@ -182,6 +182,7 @@ function Start-AhmNextJob {
     $job.PowerShell = $ps
     $job.WarningsSeen = 0
     $job.Handle = $ps.BeginInvoke()
+    $job.StartedAt = [datetime]::UtcNow
     $ui.Current = $job
     Set-AhmBusy -Busy $true -Message $job.Status
     $ui.JobTimer.Start()
@@ -198,6 +199,8 @@ function Update-AhmBackgroundJob {
         if ($job.OnWarning) { & $job.OnWarning $message }
     }
     if ($job.OnTick) { try { & $job.OnTick } catch { } }
+    $seconds = [int][math]::Floor(([datetime]::UtcNow - $job.StartedAt).TotalSeconds)
+    $ui.ElapsedText.Text = if ($seconds -ge 60) { "{0}m {1:D2}s" -f [int]($seconds / 60), ($seconds % 60) } else { "${seconds}s" }
     if (-not $job.Handle.IsCompleted) { return }
 
     $output = @()
@@ -224,6 +227,8 @@ function Set-AhmBusy {
     param([bool] $Busy, [string] $Message)
     $ui = $script:Ui
     $ui.BusyBar.Visibility = if ($Busy) { 'Visible' } else { 'Collapsed' }
+    $ui.ElapsedText.Visibility = if ($Busy) { 'Visible' } else { 'Collapsed' }
+    if (-not $Busy) { $ui.ElapsedText.Text = '' }
     if ($Message) { $ui.StatusText.Text = $Message }
     $ui.SignInButton.IsEnabled = -not $Busy -and -not $ui.Demo
     $ui.RefreshButton.IsEnabled = -not $Busy -and $null -ne $ui.HostPoolCombo.SelectedItem

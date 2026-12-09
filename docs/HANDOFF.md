@@ -13,6 +13,59 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-09 — Work laptop — **Fixes from the first round of real use**, none yet re-verified against
+  real Azure (mocked Pester suite + WPF smoke test only: 221 tests + smoke test pass). Two of these are
+  design changes (Q36 would normally send them to the Mac side as a proposal); the person asked for them
+  to be built directly this round instead.
+  1. **Bug: the Fix Results window and the Find user window could only be closed with the title bar X.**
+     Both show a `Close` button with `IsCancel="True"`, but `IsCancel`'s "set DialogResult and close" only
+     fires for a window shown with `.ShowDialog()`; both windows use `.Show()` (non-modal, so the grid
+     stays usable), so the click silently did nothing. Fixed with an explicit `Add_Click` that calls
+     `.Close()`. The smoke test used to call `Window.Close()` directly, which never exercised the bug —
+     it now raises the button's own Click event, and was confirmed to fail against the old code.
+  2. **Status bar now shows elapsed time for every background operation**, not only the two (fix batches,
+     deep scan) that already counted "N of M hosts done". A new `ElapsedText` control next to the busy
+     spinner ticks every 200 ms from when a job starts.
+  3. **Design change — hibernation.** Personal pools can have Azure VM hibernation enabled; a hibernated
+     VM is deallocated by Azure's design, so the existing rule ("deallocated + Start VM on Connect off" →
+     Critical `NoStartOnConnect`) wrongly flagged a hibernated host as broken. `Get-AhmVmState` (Discovery)
+     now also reads `properties.additionalCapabilities.hibernationEnabled` and the power state's
+     `displayStatus` from Resource Graph; when `displayStatus` contains "hibernat" on a deallocated VM, the
+     grid/detail pane/user lookup show "hibernated" instead of "deallocated" (`PowerStateLabel`, raw
+     `PowerState` is untouched for everything that compares against it) and a new Info finding
+     `VmHibernated` replaces `NoStartOnConnect`. **Unverified: the exact `displayStatus` text Azure uses
+     for a hibernated VM.** Microsoft's docs confirm the *portal* shows "Hibernated (Deallocated)" but do
+     not give the raw instance-view string, and I could not find one via public docs. This fails safe: if
+     the real text does not contain "hibernat", the host just keeps showing as plain "deallocated" (no
+     crash, no wrong Critical). **Next on the work laptop:** on a VM you know is currently hibernated, run
+     `& (Get-Module AVDHostManager) { (Get-AhmVmState -VmResourceId '<vm-resource-id>').PowerStateDisplay }`
+     and report the exact string back (sanitized if it contains anything host-specific), so the match can
+     be corrected if needed.
+  4. **Design change — manual VM power control.** The detail pane has a new "Power" section with Start VM /
+     Stop VM / Restart VM for the selected host, always offered (not tied to a finding), enabled only when
+     the current power state allows it and the permission probe agrees. `StopVm` is a new remediation
+     (deallocates; `Microsoft.Compute/virtualMachines/deallocate/action`). All three go through the normal
+     engine: confirm dialog, dry run, the same active-session Force rule as every other disruptive fix, and
+     an audit entry. `New-AhmFixPlan` now falls back to a row's `PowerActions` when no finding offers the
+     requested remediation, so the existing generic button-click handler needed no changes. **Next on the
+     work laptop — test pool only, approved in chat first, same class of risk as the existing RestartVm:**
+     one host, Stop VM then Start VM, confirm it returns with its session intact; Restart VM on a host with
+     no session.
+  5. **Answered, not built: Microsoft Graph admin consent for Intune.** `Connect-AhmIntuneGraph` requests
+     two delegated scopes (`Intune/Intune.ps1`): `DeviceManagementManagedDevices.Read.All` and
+     `DeviceManagementManagedDevices.PrivilegedOperations.All`. Two separate approvals are usually needed:
+     (a) **tenant-wide admin consent** for those scopes on the app `Connect-MgGraph` signs in as (by
+     default the first-party "Microsoft Graph Command Line Tools" app, unless the tenant requires its own
+     registration) — a Global Administrator, Privileged Role Administrator, Cloud Application
+     Administrator, or Application Administrator can grant this once, in Entra ID → Enterprise applications
+     → that app → Permissions → "Grant admin consent for \<tenant\>"; (b) **the operator's own Intune RBAC
+     role**, separate from the Graph scope — granting the scope only lets the *token* ask for device data,
+     Intune's own RBAC still decides whether *this operator* may read it or call Sync. Simplest: assign the
+     built-in **Intune Administrator** Entra role. Least-privilege alternative: a custom role in the Intune
+     admin center (Tenant administration → Roles) scoped to "Managed devices" with Read plus "Remote tasks:
+     Sync devices", assigned to the operator. **Next:** confirm which of these your tenant is missing (401
+     vs 403 in the status line distinguishes "not signed in" from "signed in but RBAC refuses").
+
 - 2026-12-08 — Mac — **Slice 8 built: Log Analytics.** Every refresh finds the host pool's workspace in
   its diagnostic settings and reads the last 24 h of `WVDErrors` / `WVDConnections` through ARM
   (`{workspace}/api/query`, api-version 2017-01-01-preview): new "Last connection" column, a

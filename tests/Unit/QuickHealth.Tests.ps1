@@ -27,6 +27,10 @@ Describe 'Get-AhmQuickFinding' {
         Get-Ids -HostOverride @{ Status = 'Shutdown' } -Vm (New-TestVm 'deallocated') -Pool (New-TestPool $false) | Should -Be @('NoStartOnConnect')
     }
 
+    It 'treats a hibernated VM as expected (Info), not NoStartOnConnect, even with Start VM on Connect off' {
+        Get-Ids -HostOverride @{ Status = 'Shutdown' } -Vm (New-TestVm -PowerState 'deallocated' -IsHibernated) -Pool (New-TestPool $false) | Should -Be @('VmHibernated')
+    }
+
     It 'flags a stopped (still billed) VM' {
         Get-Ids -Vm (New-TestVm 'stopped') | Should -Contain 'VmStoppedNotDeallocated'
     }
@@ -156,6 +160,35 @@ Describe 'New-AhmHostRows' {
 
     It 'labels hosts with no problems as OK from the quick check' {
         ($script:Rows | Where-Object VmName -eq 'vm-001').StateLabel | Should -Be 'OK (quick)'
+    }
+
+    It 'offers Start/Stop/Restart VM on every row, gated by the current power state' {
+        $running = $script:Rows | Where-Object VmName -eq 'vm-001'
+        $running.PowerActions.Count | Should -Be 3
+        ($running.PowerActions | Where-Object Id -eq 'StartVm').Allowed | Should -BeFalse
+        ($running.PowerActions | Where-Object Id -eq 'RestartVm').Allowed | Should -BeTrue
+        ($running.PowerActions | Where-Object Id -eq 'StopVm').Allowed | Should -BeTrue
+    }
+}
+
+Describe 'Get-AhmPowerActions' {
+    It 'allows only Start when the VM is off' {
+        $actions = @(Get-AhmPowerActions -PowerState 'deallocated' -PowerKnown $true)
+        ($actions | Where-Object Id -eq 'StartVm').Allowed | Should -BeTrue
+        ($actions | Where-Object Id -eq 'RestartVm').Allowed | Should -BeFalse
+        ($actions | Where-Object Id -eq 'StopVm').Allowed | Should -BeFalse
+    }
+
+    It 'allows only Restart and Stop when the VM is running' {
+        $actions = @(Get-AhmPowerActions -PowerState 'running' -PowerKnown $true)
+        ($actions | Where-Object Id -eq 'StartVm').Allowed | Should -BeFalse
+        ($actions | Where-Object Id -eq 'RestartVm').Allowed | Should -BeTrue
+        ($actions | Where-Object Id -eq 'StopVm').Allowed | Should -BeTrue
+    }
+
+    It 'allows nothing when the power state is not known' {
+        $actions = @(Get-AhmPowerActions -PowerState 'missing' -PowerKnown $false)
+        $actions.Allowed | Should -Not -Contain $true
     }
 }
 

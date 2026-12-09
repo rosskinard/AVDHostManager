@@ -88,6 +88,28 @@ Describe 'Invoke-AhmRemediation' {
         (Invoke-AhmRemediation -Row (New-TestHost) -RemediationId RestartVm -HostPool $script:Pool -Settings $script:Settings).Outcome | Should -Be 'Succeeded'
     }
 
+    It 'deallocates a running VM with Stop VM' {
+        $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId StopVm -HostPool $script:Pool -Settings $script:Settings
+        $result.Outcome | Should -Be 'Succeeded'
+        $result.Message | Should -Be 'The VM is deallocated.'
+        @($global:AhmCalls | Where-Object { $_ -like 'POST*/deallocate?*' }).Count | Should -Be 1
+    }
+
+    It 'skips Stop VM when the VM is already off' {
+        Set-ArmMock -PowerState 'deallocated'
+        $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId StopVm -HostPool $script:Pool -Settings $script:Settings
+        $result.Outcome | Should -Be 'Skipped'
+        $result.Message | Should -Match 'already deallocated'
+    }
+
+    It 'Stop VM on a session respects the active-session safety rule, like Restart VM' {
+        Mock -ModuleName AVDHostManager Get-AzWvdUserSession { [pscustomobject]@{ Name = 'hp-test/vm-001.corp.example/1'; UserPrincipalName = 'alice@contoso.example'; SessionState = 'Active' } }
+        $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId StopVm -HostPool $script:Pool -Settings $script:Settings
+        $result.Outcome | Should -Be 'Skipped'
+        $result.Message | Should -Match 'active session'
+        @($global:AhmCalls | Where-Object { $_ -like 'POST*deallocate*' }).Count | Should -Be 0
+    }
+
     It 'starts a deallocated VM for a Run Command and deallocates it afterwards' {
         Set-ArmMock -PowerState 'deallocated'
         $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId RestartAgentServices -HostPool $script:Pool -Settings $script:Settings
@@ -236,6 +258,21 @@ Describe 'Permissions' {
         Set-AhmRowAccess -Rows @($row) -HostPool $pooled -AccessUnknown
         $row.Findings.Remediations.Allowed | Should -Not -Contain $true
     }
+
+    It 'greys out Start/Stop/Restart VM the operator lacks permission for, without granting back what the power state ruled out' {
+        $row = (New-AhmHostRows -HostPool $script:Pool -SessionHosts @(New-TestHost) -Vms @(New-TestVm) -Settings $script:Settings)[0]
+        $access = [pscustomobject]@{
+            Pool     = @()
+            VmGroups = @{ '/subscriptions/sub-1/resourcegroups/rg-vms' = @([pscustomobject]@{ Actions = @('Microsoft.Compute/virtualMachines/restart/action', 'Microsoft.Compute/virtualMachines/read'); NotActions = @() }) }
+        }
+        Set-AhmRowAccess -Rows @($row) -Access $access -HostPool $script:Pool
+        ($row.PowerActions | Where-Object Id -eq 'RestartVm').Allowed | Should -BeTrue
+        $stop = $row.PowerActions | Where-Object Id -eq 'StopVm'
+        $stop.Allowed | Should -BeFalse
+        $stop.Reason | Should -Match 'deallocate/action'
+        # The VM is running, so Start VM was already disallowed by power state; permission cannot grant it back.
+        ($row.PowerActions | Where-Object Id -eq 'StartVm').Allowed | Should -BeFalse
+    }
 }
 
 Describe 'Fix plans and waves' {
@@ -267,6 +304,22 @@ Describe 'Fix plans and waves' {
         @{ count = 1; expected = @(1) }
     ) {
         Get-AhmWavePlan -Count $count -FirstWavePercent 10 | Should -Be $expected
+    }
+
+    It 'falls back to the row''s Power actions for a remediation no finding offers, like the detail pane''s Restart VM button' {
+        $healthy = $script:PlanRows | Where-Object VmName -eq 'vm-c'
+        $healthy.Findings.Count | Should -Be 0   # nothing offers RestartVm through a finding
+        $plan = New-AhmFixPlan -Rows @($healthy) -RemediationId RestartVm
+        $plan.Groups.RemediationId | Should -Be 'RestartVm'
+        $plan.Groups[0].Items[0].FindingId | Should -BeNullOrEmpty
+        $plan.Skipped | Should -BeNullOrEmpty
+    }
+
+    It 'skips a row for a Power action the current power state disallows' {
+        $healthy = $script:PlanRows | Where-Object VmName -eq 'vm-c'
+        $plan = New-AhmFixPlan -Rows @($healthy) -RemediationId StartVm   # vm-c is running; Start is not offered
+        $plan.Groups | Should -BeNullOrEmpty
+        $plan.Skipped.VmName | Should -Be 'vm-c'
     }
 
     It 'only puts agent changes in waves' {

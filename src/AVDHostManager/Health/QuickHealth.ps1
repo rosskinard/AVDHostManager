@@ -27,6 +27,7 @@ function Get-AhmQuickFinding {
 
     # --- VM power and provisioning ------------------------------------------------------------
     $power = if ($Vm) { [string]$Vm.PowerState } else { $null }
+    $hibernated = [bool]($Vm -and $Vm.IsHibernated)
     $vmKnown = -not $VmDataUnavailable
     $vmRunning = (-not $vmKnown) -or $power -eq 'running'
     $vmOff = $vmKnown -and $power -in 'deallocated', 'stopped'
@@ -38,7 +39,10 @@ function Get-AhmQuickFinding {
     elseif ($Vm) {
         if ($Vm.ProvisioningState -eq 'Failed') { & $add 'VmProvisioningFailed' 'Azure reports the VM provisioning state as Failed.' }
         if ($power -eq 'stopped') { & $add 'VmStoppedNotDeallocated' 'The VM is stopped but not deallocated, so its compute is still billed.' }
-        if ($vmOff -and -not $HostPool.StartVMOnConnect) { & $add 'NoStartOnConnect' $offMessage }
+        # A hibernated VM is deallocated by design, whether or not Start VM on Connect is on: that is
+        # the point of hibernation, so it is not the NoStartOnConnect problem.
+        if ($hibernated) { & $add 'VmHibernated' 'The VM is hibernated (its session was saved to disk and it is deallocated by design).' }
+        elseif ($vmOff -and -not $HostPool.StartVMOnConnect) { & $add 'NoStartOnConnect' $offMessage }
     }
 
     # --- AVD status and health checks (only meaningful while the VM is running) -----------------
@@ -130,6 +134,39 @@ function Get-AhmPoolAgentVersion {
         Select-Object -First 1 | ForEach-Object { [version]$_.Name }
 }
 
+function Get-AhmPowerActions {
+    <#
+    .SYNOPSIS
+    Start VM / Stop VM / Restart VM for the selected host, always offered (not tied to a finding),
+    greyed out by current power state here and, once Set-AhmRowAccess runs, by permission too.
+    #>
+    [CmdletBinding()]
+    param([string] $PowerState, [bool] $PowerKnown = $true)
+    $running = $PowerKnown -and $PowerState -eq 'running'
+    $off = $PowerKnown -and $PowerState -in 'deallocated', 'stopped'
+    $unknownReason = 'The VM power state could not be read.'
+    @(
+        [pscustomobject]@{
+            Id = 'StartVm'; Name = 'Start VM'; FindingId = $null
+            Allowed = $off
+            Reason  = if ($off) { $script:AhmRemediationCatalogue.StartVm.Description }
+            elseif ($running) { 'The VM is already running.' } else { $unknownReason }
+        }
+        [pscustomobject]@{
+            Id = 'RestartVm'; Name = 'Restart VM'; FindingId = $null
+            Allowed = $running
+            Reason  = if ($running) { $script:AhmRemediationCatalogue.RestartVm.Description }
+            elseif ($off) { 'The VM is off. Use Start VM instead.' } else { $unknownReason }
+        }
+        [pscustomobject]@{
+            Id = 'StopVm'; Name = 'Stop VM'; FindingId = $null
+            Allowed = $running
+            Reason  = if ($running) { $script:AhmRemediationCatalogue.StopVm.Description }
+            elseif ($off) { 'The VM is already off.' } else { $unknownReason }
+        }
+    )
+}
+
 function New-AhmHostRows {
     <#
     .SYNOPSIS
@@ -172,6 +209,12 @@ function New-AhmHostRows {
         }
         $findings = @(Get-AhmQuickFinding @findingParams)
         $power = if ($vm) { $vm.PowerState } elseif ($VmDataUnavailable) { '?' } else { 'missing' }
+        # PowerState keeps the raw Azure value ('deallocated', …) for everything that compares against
+        # it; PowerStateLabel is what the UI shows, so a hibernated VM reads "hibernated" instead of the
+        # generic "deallocated" (DESIGN.md Q12-adjacent, see HANDOFF.md Current state on hibernation).
+        $isHibernated = [bool]($vm -and $vm.IsHibernated)
+        $powerLabel = if ($isHibernated) { 'hibernated' } else { $power }
+        $powerActions = @(Get-AhmPowerActions -PowerState $power -PowerKnown ([bool]$vm))
         $sessionSummary = switch ($hostSessions.Count) {
             0 { '' }
             1 { $hostSessions[0].State }
@@ -188,6 +231,9 @@ function New-AhmHostRows {
             AssignedUser    = $sh.AssignedUser
             Status          = $sh.Status
             PowerState      = $power
+            PowerStateLabel = $powerLabel
+            IsHibernated    = $isHibernated
+            PowerActions    = $powerActions
             VmSize          = if ($vm) { $vm.VmSize } else { '' }
             SessionCount    = $hostSessions.Count
             SessionSummary  = $sessionSummary

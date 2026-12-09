@@ -53,7 +53,7 @@ function Show-AhmUserLookupWindow {
     </StackPanel>
     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
       <Button x:Name="CopyButton" Content="Copy as text" Padding="14,4" Margin="0,0,8,0" IsEnabled="False"/>
-      <Button Content="Close" IsCancel="True" Padding="14,4"/>
+      <Button x:Name="CloseButton" Content="Close" Padding="14,4"/>
     </StackPanel>
     <Grid Margin="0,10,0,0">
       <DockPanel x:Name="CandidatePanel" Visibility="Collapsed">
@@ -106,7 +106,7 @@ function Show-AhmUserLookupWindow {
                           <TextBlock Text="{Binding LookupPoolName}" Foreground="#6B7280" Margin="8,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                         <TextBlock Margin="0,4,0,0" Foreground="#374151" TextWrapping="Wrap">
-                          <Run Text="Power:"/> <Run Text="{Binding PowerState, Mode=OneWay}"/>
+                          <Run Text="Power:"/> <Run Text="{Binding PowerStateLabel, Mode=OneWay}"/>
                           <Run Text="   AVD status:"/> <Run Text="{Binding Status, Mode=OneWay}"/>
                           <Run Text="   Sessions:"/> <Run Text="{Binding SessionSummary, Mode=OneWay}"/>
                         </TextBlock>
@@ -138,6 +138,9 @@ function Show-AhmUserLookupWindow {
     $lookup.PickButton.Add_Click($pick)
     $lookup.CandidateList.Add_MouseDoubleClick($pick)
     $lookup.CopyButton.Add_Click({ if ($script:Ui.Lookup.Result) { Set-Clipboard -Value (Format-AhmLookupText -Result $script:Ui.Lookup.Result) } })
+    # Not IsCancel: this window is non-modal (.Show()), where IsCancel's DialogResult-on-click does nothing.
+    $lookup.CloseButton = $window.FindName('CloseButton')
+    $lookup.CloseButton.Add_Click({ [System.Windows.Window]::GetWindow($this).Close() })
     $lookup.HostList.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
             param($sender, $e)
             $row = $e.OriginalSource.DataContext
@@ -235,7 +238,7 @@ function Format-AhmLookupText {
     }
     if (@($Result.Rows).Count) {
         $lines.Add('')
-        foreach ($row in $Result.Rows) { $lines.Add("$($row.VmName) ($($row.LookupPoolName)): $($row.StateLabel), $($row.PowerState), $($row.Status)") }
+        foreach ($row in $Result.Rows) { $lines.Add("$($row.VmName) ($($row.LookupPoolName)): $($row.StateLabel), $($row.PowerStateLabel), $($row.Status)") }
     }
     $lines -join "`n"
 }

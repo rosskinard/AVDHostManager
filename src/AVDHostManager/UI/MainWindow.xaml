@@ -132,7 +132,7 @@
           <DataGridTextColumn Header="Issues" Binding="{Binding IssueSummary}" Width="*" MinWidth="240"/>
           <DataGridTextColumn Header="Assigned user" Binding="{Binding AssignedUser}" Width="190"/>
           <DataGridTextColumn Header="AVD status" Binding="{Binding Status}" Width="130"/>
-          <DataGridTextColumn Header="Power" Binding="{Binding PowerState}" Width="90"/>
+          <DataGridTextColumn Header="Power" Binding="{Binding PowerStateLabel}" Width="90"/>
           <DataGridTextColumn Header="Sessions" Binding="{Binding SessionSummary}" Width="100"/>
           <DataGridTextColumn Header="Drain" Binding="{Binding Drain}" Width="52"/>
           <DataGridTextColumn Header="C: free" Binding="{Binding DiskText}" Width="86"/>
@@ -164,6 +164,19 @@
                       <TextBlock Text="{Binding Label}" Foreground="#6B7280"/>
                       <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/>
                     </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <TextBlock Text="Power" Style="{StaticResource SectionHeader}"/>
+              <ItemsControl ItemsSource="{Binding PowerActions}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Content="{Binding Name}" Padding="10,3" Margin="0,0,6,4" IsEnabled="{Binding Allowed}"
+                            ToolTipService.ShowOnDisabled="True" ToolTip="{Binding Reason}"/>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -273,6 +286,7 @@
     <Border Grid.Row="4" Background="White" BorderBrush="#DDE1E6" BorderThickness="0,1,0,0" Padding="14,5">
       <DockPanel>
         <ProgressBar x:Name="BusyBar" DockPanel.Dock="Right" Width="130" Height="10" IsIndeterminate="True" Visibility="Collapsed"/>
+        <TextBlock x:Name="ElapsedText" DockPanel.Dock="Right" Foreground="#6B7280" Margin="0,0,10,0" Visibility="Collapsed"/>
         <TextBlock x:Name="StatusText" Text="Sign in to load your host pools." TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Border>

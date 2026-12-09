@@ -115,5 +115,25 @@ function Set-AhmRowAccess {
                 $remediation.Reason = if ($missing.Count) { "You don't have permission: $($missing -join ', ')." } else { $definition.Description }
             }
         }
+        # Start/Stop/Restart VM: always offered for the selected host, not tied to a finding. Permission
+        # can only take away what the current power state already allowed (see Get-AhmPowerActions);
+        # it never grants back an action the power state itself rules out (e.g. Start on a running VM).
+        foreach ($action in @($row.PowerActions)) {
+            if (-not $HostPool.IsPersonal) {
+                $action.Allowed = $false
+                $action.Reason = 'Pooled host pools are read-only in this tool.'
+                continue
+            }
+            if (-not $action.Allowed) { continue }
+            if ($AccessUnknown -or -not $Access) {
+                $action.Reason = "$($action.Reason) (Your permissions could not be checked; Azure will refuse anything you are not allowed to do.)"
+                continue
+            }
+            $missing = @(Get-AhmMissingAction -Access $Access -RemediationId $action.Id -Row $row)
+            if ($missing.Count) {
+                $action.Allowed = $false
+                $action.Reason = "You don't have permission: $($missing -join ', ')."
+            }
+        }
     }
 }

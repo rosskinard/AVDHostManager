@@ -25,10 +25,11 @@ function New-TestHost {
 }
 
 function New-TestVm {
-    param([string] $PowerState = 'running', [string] $ProvisioningState = 'Succeeded', [string] $Name = 'vm-001')
+    param([string] $PowerState = 'running', [string] $ProvisioningState = 'Succeeded', [string] $Name = 'vm-001', [switch] $IsHibernated)
     [pscustomobject]@{
         Id = "/subscriptions/sub-1/resourcegroups/rg-vms/providers/microsoft.compute/virtualmachines/$Name"
         Name = $Name; PowerState = $PowerState; ProvisioningState = $ProvisioningState; VmSize = 'Standard_D4as_v5'
+        IsHibernated = [bool]$IsHibernated
     }
 }
 

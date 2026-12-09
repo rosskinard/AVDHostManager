@@ -73,6 +73,11 @@ $script:AhmRemediationCatalogue = [ordered]@{
         Description = 'Starts the VM.'
         PoolActions = @(); VmActions = @('Microsoft.Compute/virtualMachines/start/action', 'Microsoft.Compute/virtualMachines/read')
     }
+    StopVm                 = @{
+        Name = 'Stop VM'; Kind = 'Vm'; Disruptive = $true
+        Description = 'Deallocates the VM, so compute is no longer billed. Any active session is disconnected; unsaved work in it is lost.'
+        PoolActions = @(); VmActions = @('Microsoft.Compute/virtualMachines/deallocate/action', 'Microsoft.Compute/virtualMachines/read')
+    }
     EnableStartVmOnConnect = @{
         Name = 'Turn on Start VM on Connect'; Kind = 'Control'; Disruptive = $false; PoolWide = $true
         Description = 'Turns on Start VM on Connect for the whole host pool so a deallocated VM starts when its user connects.'

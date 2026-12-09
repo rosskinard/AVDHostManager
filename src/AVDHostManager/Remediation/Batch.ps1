@@ -28,6 +28,11 @@ function New-AhmFixPlan {
                 $choice = @($finding.Remediations | Where-Object { $_.Id -eq $RemediationId -and $_.Allowed })[0]
                 if ($choice) { break }
             }
+            if (-not $choice) {
+                # Start/Stop/Restart VM are offered for the row directly, not tied to a finding
+                # (Get-AhmPowerActions): fall back to those so the detail pane's Power buttons work.
+                $choice = @($row.PowerActions | Where-Object { $_.Id -eq $RemediationId -and $_.Allowed })[0]
+            }
         }
         if (-not $choice) {
             $skipped.Add($row)
