@@ -78,6 +78,8 @@
         </ComboBox>
         <Button x:Name="FindUserButton" Content="Find user…" Padding="12,3" Margin="18,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
                 ToolTip="Why can't someone reach their desktop? Search by name, email or VM name across every personal host pool"/>
+        <Button x:Name="AgentUpdateButton" Content="Agent updates…" Padding="12,3" Margin="8,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                ToolTip="See and change when Azure may update the AVD agent on this host pool's VMs"/>
       </WrapPanel>
     </Border>
 

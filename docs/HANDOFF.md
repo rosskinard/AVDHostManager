@@ -13,6 +13,22 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-08 — Mac — **Slice 6 built: agent update window.** "Agent updates…" in the toolbar reads the
+  pool's scheduled agent update setting from Azure, shows it in plain words, and lets the operator pick
+  no schedule or one or two weekly 2-hour windows in a time zone (or each VM's local time). Save asks to
+  confirm, can be a dry run, sends only `properties.agentUpdate` (PATCH, api-version 2024-04-03), reads
+  the pool back to check, and audits before/after as `AgentUpdateWindow`. Pooled pools and operators
+  without `hostpools/write` see it read-only. 186 mocked tests + smoke test pass.
+  **Next on the work laptop:**
+  1. `./tests/Invoke-Tests.ps1` passes.
+  2. Production pool (read-only): open "Agent updates…" and check it matches the portal's *Scheduled
+     Agent Updates* page; then a **dry run** only — the audit log gets a DryRun entry, the portal is
+     unchanged.
+  3. Image-test pool, **only after the person approves in chat**: note the current setting, change it,
+     confirm the portal shows the new windows, then put the original back. Also try "no schedule" and
+     "each VM's local time", since the PATCH body for those has not been seen by Azure yet.
+  4. If Azure refuses a body, report the sanitized error message (no IDs or names).
+
 - 2026-12-08 — Mac — **Slice 5 built: reports.** "Export…" (next to Audit log) saves the hosts the grid
   shows — after its filter and search — as an HTML report or a CSV for Excel (pick the type in the Save
   dialog). HTML: pool summary tiles and issue counts for the whole pool, problem hosts with every

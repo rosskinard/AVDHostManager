@@ -37,7 +37,13 @@ The launcher offers to install the Az modules it needs for your user account.
 - Slice 5: reports — "Export…" saves the hosts shown in the grid (with its filter and search) as a
   self-contained HTML report or a CSV file for Excel. [Sample report (demo data)](docs/sample-report.html).
 
-The agent update window comes next. Nothing has been tested against real Azure yet.
+- Slice 6: agent update window — "Agent updates…" shows when Azure may update the AVD agent on the
+  host pool and lets you set up to two weekly 2-hour maintenance windows (or no schedule), with a dry
+  run and an audit entry.
+
+  ![Agent updates dialog in demo mode](docs/images/agent-updates.png)
+
+Next candidates: Intune state through Graph, Log Analytics. Nothing has been tested against real Azure yet.
 
 ![Find user window (demo data)](docs/images/user-lookup.png)
 

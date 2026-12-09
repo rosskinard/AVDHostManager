@@ -132,6 +132,34 @@ if ($lookup) {
     Assert ($null -eq $ui.Lookup) 'Closing the Find user window should clear its state.'
 }
 
+# Agent updates: the dialog shows the demo schedule, flags an invalid one, and saves in demo mode only.
+Assert ($ui.AgentUpdateButton.IsEnabled) 'Agent updates button should be enabled once a pool is loaded.'
+$ui.DemoAgentUpdate = & $module { Get-AhmDemoAgentUpdate }
+$agentWindow = & $module { param($P, $S) Open-AhmAgentUpdateDialog -HostPool $P -Setting $S -NoShow } $ui.Snapshot.HostPool $ui.DemoAgentUpdate
+$agent = $ui.AgentUpdate
+$agentWindow.Left = -20000; $agentWindow.Top = -20000; $agentWindow.Show()
+Assert ($agent.CurrentText.Text -match 'Saturday 02:00') "Agent update shows '$($agent.CurrentText.Text)'."
+Assert (-not $agent.SaveButton.IsEnabled) 'Save should be disabled until something changes.'
+if ($ScreenshotPath) {
+    $agentWindow.UpdateLayout()
+    $agentShot = [IO.Path]::ChangeExtension($ScreenshotPath, $null).TrimEnd('.') + '-agent.png'
+    $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new([int]$agentWindow.ActualWidth, [int]$agentWindow.ActualHeight, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+    $bitmap.Render($agentWindow.Content)
+    $encoder = [System.Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $encoder.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+    $stream = [IO.File]::Create($agentShot)
+    try { $encoder.Save($stream) } finally { $stream.Dispose() }
+}
+$agent.Day2Combo.SelectedItem = 'Saturday'
+Assert (-not $agent.SaveButton.IsEnabled -and $agent.MessageText.Text -match 'are the same') 'Two identical windows should be refused.'
+$agent.Window2Check.IsChecked = $false
+Assert ($agent.SaveButton.IsEnabled) 'Save should be enabled after dropping the second window.'
+$agent.DryRunCheck.IsChecked = $false
+& $module { Save-AhmAgentUpdate -NoConfirm }
+Assert (@($ui.DemoAgentUpdate.Windows).Count -eq 1 -and $agent.MessageText.Text -match 'Demo mode') 'Demo save did not keep the new schedule.'
+$agentWindow.Close()
+Assert ($null -eq $ui.AgentUpdate) 'Closing the dialog should clear its state.'
+
 # Reports: Export is enabled, and the visible (filtered) rows export as HTML and CSV with no Azure calls.
 Assert ($ui.ExportButton.IsEnabled) 'Export button should be enabled once rows are loaded.'
 $ui.StateFilterCombo.SelectedIndex = 1   # Not ready

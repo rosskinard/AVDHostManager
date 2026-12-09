@@ -4,8 +4,8 @@ Status: design agreed in a grilling session on 2026-12-08. Slice 1 (read-only qu
 slice 2 (remediation engine, 15 remediations, batches with waves, audit log, permission probe, credential
 providers Prompt/KeyVault/SecretManagement) built, and slice 3 (deep tier: Run Command health
 checks, deep-check cache, "Ready" state, disk cleanup, on-VM Intune sync), slice 4 (user lookup,
-§8) and slice 5 (reports, §9). None tested against real Azure yet. Not built: Intune state through
-Graph, agent update window, Log Analytics (including the connection errors in the user lookup).
+§8), slice 5 (reports, §9) and slice 6 (agent update window, Q26). None tested against real Azure
+yet. Not built: Intune state through Graph, Log Analytics (including the connection errors in the user lookup).
 Decision numbers (Q1…Q37) refer to that session and are kept so later changes can cite them.
 
 ## 1. Purpose
@@ -133,6 +133,14 @@ by itself a fault — logging off can lose unsaved work on a personal desktop.
   assignment and is audited. Never automatic escalation.
 - **Agent update window (Q26):** host pool screen shows the scheduled agent update setting and lets an
   operator change it.
+  As built (slice 6, `HostPool/AgentUpdate.ps1`, `UI/AgentUpdate.ps1`): "Agent updates…" in the toolbar
+  reads `properties.agentUpdate` live (ARM GET, api-version 2024-04-03) and shows it in plain words.
+  Choices: no schedule (`Default`), or `Scheduled` with one or two (day, hour) windows, each 2 hours, in
+  one Windows time zone or each VM's local time. Checked before sending (1–2 windows, not identical,
+  hour 0–23, a real time zone id). Save confirms "now → new", supports a dry run, PATCHes only
+  `properties.agentUpdate`, reads the pool back to verify, and writes an `AgentUpdateWindow` audit entry
+  with before/after. Read-only for pooled pools and for operators without `hostpools/write`. The
+  dialog notes how many of the pool's VMs are not running (updates fail on VMs that are off).
 - **Batches and waves (Q20):** app installs and agent version changes go out in waves — test pool →
   ~10 % of production → rest — stopping when failures exceed a threshold, with operator approval between
   waves. Single-VM health fixes run directly.
@@ -229,6 +237,7 @@ src/AVDHostManager/
   Remediation/     catalogue, engine (dry run, session safety, power restore), batches and waves
   Credentials/     provider interface + Prompt, KeyVault, SecretManagement
   Audit/  Settings/  Demo/
+  HostPool/        agent update window (read, validate, change)
   Reporting/       CSV and HTML reports
   RemoteScripts/   scripts executed on VMs via Run Command (self-contained, return JSON)
   UI/              XAML + code-behind
