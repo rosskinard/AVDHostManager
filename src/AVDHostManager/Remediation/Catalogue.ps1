@@ -98,6 +98,11 @@ $script:AhmRemediationCatalogue = [ordered]@{
         Description = 'Starts an Intune check-in on the VM (like Sync in Access work or school) and restarts the Intune Management Extension, so pending updates and policies are fetched.'
         PoolActions = @(); VmActions = $script:AhmRunCommandActions
     }
+    SyncIntuneCloud        = @{
+        Name = 'Ask Intune to sync'; Kind = 'Control'; Disruptive = $false
+        Description = 'Sends Intune''s "Sync" device action through Microsoft Graph. The VM checks in the next time it is running; nothing runs on the VM now. Needs DeviceManagementManagedDevices.PrivilegedOperations.All.'
+        PoolActions = @(); VmActions = @()
+    }
     RemoveSessionHost      = @{
         Name = 'Remove session host record'; Kind = 'Control'; Disruptive = $false
         Description = 'Removes the session host from the host pool. The VM itself is not touched.'

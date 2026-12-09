@@ -252,6 +252,14 @@ function Invoke-AhmAgentInstall {
 }
 
 $script:AhmRemediationHandlers = @{
+    SyncIntuneCloud        = {
+        param($ctx)
+        $device = $ctx.Row.Intune
+        if (-not $device -or $device.Status -ne 'Found' -or -not $device.DeviceId) { Stop-AhmRemediation 'This VM has no Intune device record, so there is nothing to sync. Refresh to read Intune again.' }
+        Add-AhmStep $ctx "Ask Intune to sync device $($device.Name)" { Invoke-AhmIntuneSync -DeviceId $device.DeviceId }
+        $ctx.Message = if ($ctx.Row.PowerState -and $ctx.Row.PowerState -ne 'running') { "Sync requested. The VM is $($ctx.Row.PowerState): it checks in after it starts." } else { 'Sync requested. The VM usually checks in within a few minutes.' }
+    }
+
     EnableNewSessions      = {
         param($ctx)
         Add-AhmStep $ctx 'Allow new sessions on the host' {

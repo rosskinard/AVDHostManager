@@ -4,8 +4,8 @@ Status: design agreed in a grilling session on 2026-12-08. Slice 1 (read-only qu
 slice 2 (remediation engine, 15 remediations, batches with waves, audit log, permission probe, credential
 providers Prompt/KeyVault/SecretManagement) built, and slice 3 (deep tier: Run Command health
 checks, deep-check cache, "Ready" state, disk cleanup, on-VM Intune sync), slice 4 (user lookup,
-§8), slice 5 (reports, §9) and slice 6 (agent update window, Q26). None tested against real Azure
-yet. Not built: Intune state through Graph, Log Analytics (including the connection errors in the user lookup).
+§8), slice 5 (reports, §9), slice 6 (agent update window, Q26) and slice 7 (Intune through Graph,
+§7). None tested against real Azure yet. Not built: Log Analytics (including the connection errors in the user lookup).
 Decision numbers (Q1…Q37) refer to that session and are kept so later changes can cite them.
 
 ## 1. Purpose
@@ -166,6 +166,19 @@ protected Run Command parameter.
 - **Windows updates:** owned by Intune. The tool reports patch state from the VM (deep tier) and, when the
   operator has Graph access (`DeviceManagementManagedDevices.Read.All`, `…PrivilegedOperations.All`),
   reads Intune status and triggers device Sync.
+  As built (slice 7, `Intune/Intune.ps1`): on every refresh (setting `Intune.Enabled`), each session
+  host's computer name (first label of its FQDN) is looked up in `/deviceManagement/managedDevices`
+  with `$filter=deviceName eq '…'`, 20 per Graph `$batch` call, 429s retried. Several records with the
+  name: the newest check-in is shown and `IntuneDuplicate` (Info) raised. Findings: `IntuneNoncompliant`
+  (noncompliant / conflict / error, Warning), `IntuneSyncStale` (no check-in for
+  `Thresholds.IntuneSyncStaleDays`, default 7, Warning; notes when the VM is off), `IntuneNotFound`
+  (Info), `IntunePrimaryUser` (Intune primary user ≠ assigned user, Info). They count like quick
+  findings, so deep results merge with them. Fix `SyncIntuneCloud` ("Ask Intune to sync") POSTs
+  `managedDevices/{id}/syncDevice`; the existing Run Command sync stays as the on-VM option.
+  Graph access: the Az sign-in's Graph token is tried first; if Graph refuses (401/403) the status line
+  says so and "Connect Intune…" signs in with `Connect-MgGraph` (Microsoft.Graph.Authentication; scopes
+  `DeviceManagementManagedDevices.Read.All` + `.PrivilegedOperations.All`). Once a Graph SDK session
+  exists, every Intune call uses it. Failures never stop the refresh. Reports gain Intune columns.
 - **AVD stack (RDAgent, BootLoader, SxS):** in scope — detection and reinstall per §4.3 / §5.
 - **Third-party app installs:** deferred to a later version (planned: JSON package catalog, MSI/EXE in
   storage, per-batch SAS).
@@ -238,6 +251,7 @@ src/AVDHostManager/
   Credentials/     provider interface + Prompt, KeyVault, SecretManagement
   Audit/  Settings/  Demo/
   HostPool/        agent update window (read, validate, change)
+  Intune/          Intune devices through Graph: lookup, findings, cloud sync
   Reporting/       CSV and HTML reports
   RemoteScripts/   scripts executed on VMs via Run Command (self-contained, return JSON)
   UI/              XAML + code-behind

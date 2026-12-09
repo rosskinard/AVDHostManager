@@ -43,7 +43,13 @@ The launcher offers to install the Az modules it needs for your user account.
 
   ![Agent updates dialog in demo mode](docs/images/agent-updates.png)
 
-Next candidates: Intune state through Graph, Log Analytics. Nothing has been tested against real Azure yet.
+- Slice 7: Intune status through Microsoft Graph — every refresh looks up each VM's Intune device:
+  compliance and last check-in in a new "Intune" column, details in the side panel, findings for
+  non-compliant, no check-in for 7 days, no Intune device, duplicate records and a primary user who is
+  not the assigned user, and an "Ask Intune to sync" fix. "Connect Intune…" signs in to Microsoft Graph
+  when the Azure sign-in may not read Intune (needs the `Microsoft.Graph.Authentication` module).
+
+Next candidate: Log Analytics. Nothing has been tested against real Azure yet.
 
 ![Find user window (demo data)](docs/images/user-lookup.png)
 

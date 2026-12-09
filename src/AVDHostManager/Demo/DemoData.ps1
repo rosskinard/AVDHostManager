@@ -123,9 +123,18 @@ function New-AhmDemoSnapshot {
         DeepCheckFailed    = @{ Outcome = 'Failed'; Message = 'The deep check failed: Timed out after 600 seconds waiting for Azure to finish the operation.' }
     }
     $deepHostNames = @{}
+    $deepHostIds = @{}
     foreach ($id in $deepProblems.Keys) {
         & $newHost (++$n)
         $deepHostNames[$hosts[$hosts.Count - 1].HostName] = $deepProblems[$id]
+        $deepHostIds[$id] = $hosts[$hosts.Count - 1].HostName
+    }
+
+    # Hosts whose only problem comes from Intune (read through Graph).
+    $intuneProblems = [ordered]@{}
+    foreach ($id in 'IntuneNoncompliant', 'IntuneSyncStale', 'IntuneNotFound') {
+        & $newHost (++$n)
+        $intuneProblems[$id] = $hosts[$hosts.Count - 1].HostName
     }
 
     $noStartPool = $pool.PSObject.Copy()
@@ -157,6 +166,32 @@ function New-AhmDemoSnapshot {
         $deep[$hostName.ToLowerInvariant()] = New-AhmDemoDeepResult -Row $row -Now $Now -Override $deepHostNames[$hostName]
     }
     Add-AhmDeepResult -Rows $rows -DeepResults $deep -Settings $Settings -Now $Now
+
+    # Intune: every VM compliant and checked in recently (running ones within hours, deallocated ones a day
+    # ago), except the Intune-problem hosts, the deep "not enrolled" host, one duplicate and one primary user.
+    $intune = @{}
+    $index = 0
+    foreach ($row in $rows) {
+        $index++
+        $name = Get-AhmComputerName $row.HostName
+        $sync = if ($row.PowerState -eq 'running') { $Now.AddHours(-(1 + $index % 5)) } else { $Now.AddDays(-1).AddHours(-($index % 7)) }
+        $intune[$name] = [pscustomobject]@{
+            Name = $name; Status = 'Found'; DeviceId = '00000000-0000-0000-0000-{0:d12}' -f $index; Compliance = 'compliant'; LastSync = $sync
+            PrimaryUser = $row.AssignedUser; OsVersion = '10.0.26100.4652'; Ownership = 'company'; EnrolledAt = $Now.AddDays(-200); Count = 1; Message = ''
+        }
+    }
+    $special = {
+        param([string]$HostName, [hashtable]$Change)
+        $record = $intune[(Get-AhmComputerName $HostName)]
+        foreach ($key in $Change.Keys) { $record.$key = $Change[$key] }
+    }
+    & $special $intuneProblems.IntuneNoncompliant @{ Compliance = 'noncompliant' }
+    & $special $intuneProblems.IntuneSyncStale @{ LastSync = $Now.AddDays(-23) }
+    & $special $intuneProblems.IntuneNotFound @{ Status = 'NotFound'; DeviceId = ''; Compliance = ''; LastSync = $null; PrimaryUser = ''; Count = 0 }
+    & $special $deepHostIds.IntuneNotEnrolled @{ Status = 'NotFound'; DeviceId = ''; Compliance = ''; LastSync = $null; PrimaryUser = ''; Count = 0 }
+    & $special ('avd-demo-002.corp.example') @{ Count = 2 }
+    & $special ('avd-demo-007.corp.example') @{ PrimaryUser = 'user099@contoso.example' }
+    Add-AhmIntuneResult -Rows $rows -Intune $intune -Settings $Settings -Now $Now
     $rows = @($rows | Sort-Object StateRank, VmName)
 
     [pscustomobject]@{
@@ -166,6 +201,7 @@ function New-AhmDemoSnapshot {
         Errors      = @()
         DeepResults = $deep
         Access      = $null
+        Intune      = $intune
     }
 }
 

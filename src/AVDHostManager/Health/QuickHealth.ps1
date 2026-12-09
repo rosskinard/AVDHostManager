@@ -214,6 +214,11 @@ function New-AhmHostRows {
             DeepCheckText   = 'Not run yet. Use "Deep check…" to look inside the VM (disk, updates, agent, logons, join).'
             DiskText        = ''
             DeepFields      = @()
+            Intune          = $null
+            IntuneText      = ''
+            IntuneFindings  = @()
+            IntuneFields    = @()
+            IntuneCheckText = 'Not read.'
             DetailFields    = @(
                 [pscustomobject]@{ Label = 'Assigned user'; Value = if ($sh.AssignedUser) { $sh.AssignedUser } else { '(none)' } }
                 [pscustomobject]@{ Label = 'AVD status'; Value = $sh.Status }

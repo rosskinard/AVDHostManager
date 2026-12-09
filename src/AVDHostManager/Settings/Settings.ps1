@@ -17,6 +17,8 @@ function Get-AhmDefaultSettings {
             DiskCriticalGB        = 10
             UpgradingStuckMinutes = 120
             HeartbeatStaleMinutes = 30
+            # A VM whose last Intune check-in is older than this is flagged.
+            IntuneSyncStaleDays   = 7
         }
         Concurrency         = @{
             DeepScan = 20
@@ -25,6 +27,10 @@ function Get-AhmDefaultSettings {
             # A deep result older than this still shows its findings, but no longer makes a host "Ready".
             StaleHours     = 24
             TimeoutSeconds = 600
+        }
+        Intune              = @{
+            # Read each host's Intune device through Microsoft Graph on every refresh.
+            Enabled = $true
         }
         Reports             = @{
             # How far back the HTML report lists fixes from the audit log.

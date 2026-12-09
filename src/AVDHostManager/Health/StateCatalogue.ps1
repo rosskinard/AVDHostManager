@@ -31,6 +31,12 @@ $script:AhmStateCatalogue = @{
     OsBuildBehind           = @{ Severity = 'Info'; Title = 'Windows build older than the rest of the pool'; Remediations = @('SyncIntune', 'RestartVm') }
     IntuneNotEnrolled       = @{ Severity = 'Info'; Title = 'Not enrolled in Intune'; Remediations = @() }
     IntuneAgentStopped      = @{ Severity = 'Warning'; Title = 'Intune Management Extension not running'; Remediations = @('SyncIntune') }
+    # From Intune through Microsoft Graph.
+    IntuneNotFound          = @{ Severity = 'Info'; Title = 'No Intune device'; Remediations = @() }
+    IntuneNoncompliant      = @{ Severity = 'Warning'; Title = 'Not compliant in Intune'; Remediations = @('SyncIntuneCloud', 'SyncIntune') }
+    IntuneSyncStale         = @{ Severity = 'Warning'; Title = 'No recent Intune check-in'; Remediations = @('SyncIntuneCloud', 'SyncIntune') }
+    IntuneDuplicate         = @{ Severity = 'Info'; Title = 'Several Intune devices with this name'; Remediations = @() }
+    IntunePrimaryUser       = @{ Severity = 'Info'; Title = 'Intune primary user differs from the assigned user'; Remediations = @() }
     AgentServiceDown        = @{ Severity = 'Critical'; Title = 'AVD agent service not running'; Remediations = @('RestartAgentServices', 'ReinstallAgent') }
     AgentNotRegistered      = @{ Severity = 'Critical'; Title = 'AVD agent not registered'; Remediations = @('ReinstallAgent', 'ReRegisterHost') }
     AgentInstallErrors      = @{ Severity = 'Warning'; Title = 'Agent installer errors on the VM'; Remediations = @('ReinstallAgent') }

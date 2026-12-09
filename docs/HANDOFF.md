@@ -13,6 +13,29 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-08 — Mac — **Slice 7 built: Intune status through Graph.** Every refresh looks up each VM's
+  Intune device by computer name (Graph `$batch`, 20 at a time): new "Intune" grid column
+  (compliance · last check-in), an Intune section in the side panel, findings `IntuneNoncompliant`,
+  `IntuneSyncStale` (7 days), `IntuneNotFound`, `IntuneDuplicate`, `IntunePrimaryUser`, and a new fix
+  "Ask Intune to sync" (Graph `syncDevice`). Graph is tried with the Az token first; if refused, the
+  status line says so and "Connect Intune…" (header) signs in with `Connect-MgGraph`. Reports have
+  Intune columns. 200 mocked tests + smoke test pass. Demo has 53 hosts now.
+  **Unknowns to settle on the work laptop:** whether the Az token may read Intune at all (expect 403);
+  whether a `Connect-MgGraph` session made in the background worker is seen by later background jobs
+  (the tool assumes the Graph SDK session is process-wide); whether the device-code message from
+  `Connect-MgGraph` reaches the GUI (use browser sign-in if not); whether Intune device names match the
+  VMs' computer names in this tenant.
+  **Next on the work laptop (read-only, production allowed):**
+  1. `./tests/Invoke-Tests.ps1` passes.
+  2. Refresh the production pool. Note what the status line says about Intune. If refused, check that
+     `Microsoft.Graph.Authentication` is installed, click "Connect Intune…", refresh again.
+  3. Spot-check 3 VMs against the Intune admin center: compliance, last check-in, primary user. Count
+     how many show "Not found" and whether their names differ from the Intune device names (report the
+     pattern only, not the names).
+  4. "Ask Intune to sync" as a **dry run** on production. A real sync only on the image-test pool and
+     only after the person approves in chat (it is harmless, but it is still a change).
+  5. Report timings for a full-pool refresh with Intune on vs off (`Intune.Enabled = false`).
+
 - 2026-12-08 — Mac — **Slice 6 built: agent update window.** "Agent updates…" in the toolbar reads the
   pool's scheduled agent update setting from Azure, shows it in plain words, and lets the operator pick
   no schedule or one or two weekly 2-hour windows in a time zone (or each VM's local time). Save asks to

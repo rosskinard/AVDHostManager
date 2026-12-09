@@ -49,6 +49,9 @@ function ConvertTo-AhmReportRow {
             DeepCheckUtc  = & $iso $Row.DeepCheckedAt
             DeepCheckAge  = $Row.DeepAge
             Agent         = $Row.AgentVersion
+            Intune        = if ($Row.PSObject.Properties['Intune'] -and $Row.Intune) { $(if ($Row.Intune.Status -eq 'Found') { $Row.Intune.Compliance } else { $Row.Intune.Status }) } else { '' }
+            IntuneSyncUtc = if ($Row.PSObject.Properties['Intune'] -and $Row.Intune -and $Row.Intune.LastSync) { $Row.Intune.LastSync.ToString('yyyy-MM-ddTHH:mm:ssZ') } else { '' }
+            IntuneUser    = if ($Row.PSObject.Properties['Intune'] -and $Row.Intune) { $Row.Intune.PrimaryUser } else { '' }
             HeartbeatUtc  = & $iso $Row.LastHeartBeat
             IssueCount    = $findings.Count
             Issues        = $Row.IssueSummary
@@ -272,9 +275,9 @@ function New-AhmHtmlReport {
 
     # Every exported host, compact.
     & $add "<section><h2>All hosts in this report ($($rows.Count))</h2>"
-    & $add '<table><thead><tr><th>State</th><th>VM</th><th>Assigned user</th><th>AVD status</th><th>Power</th><th>Sessions</th><th>Drain</th><th class="num">C: free</th><th>Deep check</th><th>Agent</th><th>Issues</th></tr></thead><tbody>'
+    & $add '<table><thead><tr><th>State</th><th>VM</th><th>Assigned user</th><th>AVD status</th><th>Power</th><th>Sessions</th><th>Drain</th><th class="num">C: free</th><th>Deep check</th><th>Intune</th><th>Agent</th><th>Issues</th></tr></thead><tbody>'
     foreach ($row in @($rows | Sort-Object StateRank, VmName)) {
-        & $add "<tr><td><span class=""badge $(& $e $row.State)"">$(& $e $row.StateLabel)</span></td><td class=""nw"">$(& $e $row.VmName)</td><td>$(& $e $row.AssignedUser)</td><td>$(& $e $row.Status)</td><td>$(& $e $row.PowerState)</td><td>$(& $e $row.SessionSummary)</td><td>$(& $e $row.Drain)</td><td class=""num"">$(& $e $row.DiskText)</td><td>$(& $e $row.DeepAge)</td><td>$(& $e $row.AgentVersion)</td><td>$(& $e $row.IssueSummary)</td></tr>"
+        & $add "<tr><td><span class=""badge $(& $e $row.State)"">$(& $e $row.StateLabel)</span></td><td class=""nw"">$(& $e $row.VmName)</td><td>$(& $e $row.AssignedUser)</td><td>$(& $e $row.Status)</td><td>$(& $e $row.PowerState)</td><td>$(& $e $row.SessionSummary)</td><td>$(& $e $row.Drain)</td><td class=""num"">$(& $e $row.DiskText)</td><td>$(& $e $row.DeepAge)</td><td class=nw>$(& $e $(if ($row.PSObject.Properties['IntuneText']) { $row.IntuneText }))</td><td>$(& $e $row.AgentVersion)</td><td>$(& $e $row.IssueSummary)</td></tr>"
     }
     & $add '</tbody></table></section>'
 

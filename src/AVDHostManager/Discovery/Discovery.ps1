@@ -252,5 +252,6 @@ function Get-AhmPoolSnapshot {
         Errors      = $errors.ToArray()
         DeepResults = $deep
         Access      = $null
+        Intune      = @{}
     }
 }
