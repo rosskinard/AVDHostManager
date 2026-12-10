@@ -13,6 +13,28 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-09 — Mac — **Review of today's three work-laptop rounds; five fixes.** 233 mocked tests +
+  smoke test pass; none of it run against real Azure.
+  1. `UpdatesPending` is Info, as the round-2 entry said (the catalogue had Warning, which would have
+     kept nearly every deep-checked host out of Ready). The pending count and `InstallWindowsUpdates`
+     now both use `Type='Software'` and skip `BrowseOnly` (optional) updates: no drivers.
+  2. Elapsed time used `[int]`, which rounds (90 s showed "2m 30s"); now floors.
+  3. Column filters hold display text. `Update-AhmColumnFilters` (on every new snapshot and deep
+     result) drops a filter the new values left behind, so the grid can't go silently empty: age
+     columns (Deep check, Uptime, Last connection) as soon as one ticked value is gone, others when
+     none is left. The report header now names column filters.
+  4. Stop VM is offered for a VM that is stopped but not deallocated (still billed), and is listed
+     under `VmStoppedNotDeallocated`.
+  **Not changed, for the person to decide:** `RestartAgentServices` with `Disruptive = $false` skips
+  the active-session check altogether, on an untested claim. Recommend restoring Force until one
+  approved run on the test pool shows a connected session survives.
+  **Noted, not fixed:** `GetExceptionForHR` will likely give only a generic message for Windows Update
+  codes (0x8024…); `AgentUpdateAvailable` may show on every host during Microsoft's gradual rollout,
+  and a reinstall may not land on the listed version; the 30 s re-check timer can fire after the
+  window closes.
+  **Next on the work laptop:** after a deep check, confirm the pending count looks sane and report
+  what real failure descriptions look like; test pool only, approved first: Install updates on one host.
+
 - 2026-12-09 — Mac — **Column sorting verified with real mouse clicks; numeric sort keys added.**
   `tests/Smoke/Invoke-RealClickSortTest.ps1` (new, not part of `Invoke-Tests.ps1`; needs an interactive
   desktop and takes over the mouse for ~20 s) opens the demo window on screen and uses

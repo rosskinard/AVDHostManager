@@ -84,7 +84,7 @@ $script:AhmRemediationCatalogue = [ordered]@{
     }
     StopVm                 = @{
         Name = 'Stop VM'; Kind = 'Vm'; Disruptive = $true
-        Description = 'Deallocates the VM, so compute is no longer billed. Any active session is disconnected; unsaved work in it is lost.'
+        Description = 'Deallocates the VM, so compute is no longer billed. Any active session is disconnected; unsaved work in it is lost. Also deallocates a VM that is stopped but still billed.'
         PoolActions = @(); VmActions = @('Microsoft.Compute/virtualMachines/deallocate/action', 'Microsoft.Compute/virtualMachines/read')
     }
     EnableStartVmOnConnect = @{
@@ -104,7 +104,7 @@ $script:AhmRemediationCatalogue = [ordered]@{
     }
     InstallWindowsUpdates  = @{
         Name = 'Install updates'; Kind = 'RunCommand'; Disruptive = $true
-        Description = 'Downloads and installs pending Windows updates directly on the VM, ahead of whatever Intune/WSUS deployment schedule would otherwise apply. Notes afterward if a restart is needed, but does not restart the VM itself.'
+        Description = 'Downloads and installs pending Windows updates (not drivers or optional updates) directly on the VM, ahead of whatever Intune/WSUS deployment schedule would otherwise apply. Notes afterward if a restart is needed, but does not restart the VM itself.'
         PoolActions = @(); VmActions = $script:AhmRunCommandActions
     }
     CleanDisk              = @{

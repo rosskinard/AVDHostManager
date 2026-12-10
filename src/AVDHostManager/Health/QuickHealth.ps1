@@ -155,6 +155,7 @@ function Get-AhmPowerActions {
     param([string] $PowerState, [bool] $PowerKnown = $true)
     $running = $PowerKnown -and $PowerState -eq 'running'
     $off = $PowerKnown -and $PowerState -in 'deallocated', 'stopped'
+    $stoppedOnly = $PowerKnown -and $PowerState -eq 'stopped'
     $unknownReason = 'The VM power state could not be read.'
     @(
         [pscustomobject]@{
@@ -170,10 +171,11 @@ function Get-AhmPowerActions {
             elseif ($off) { 'The VM is off. Use Start VM instead.' } else { $unknownReason }
         }
         [pscustomobject]@{
+            # Also offered for a VM that is stopped but not deallocated: it is still billed until it is.
             Id = 'StopVm'; Name = 'Stop VM'; FindingId = $null
-            Allowed = $running
-            Reason  = if ($running) { $script:AhmRemediationCatalogue.StopVm.Description }
-            elseif ($off) { 'The VM is already off.' } else { $unknownReason }
+            Allowed = $running -or $stoppedOnly
+            Reason  = if ($running -or $stoppedOnly) { $script:AhmRemediationCatalogue.StopVm.Description }
+            elseif ($off) { 'The VM is already deallocated.' } else { $unknownReason }
         }
     )
 }

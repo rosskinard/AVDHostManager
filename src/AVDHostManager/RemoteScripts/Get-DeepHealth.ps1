@@ -95,7 +95,9 @@ try {
     $pendingCount = 0
     try {
         $searcher.Online = $false
-        $pendingCount = $searcher.Search('IsInstalled=0 and IsHidden=0').Updates.Count
+        # Software only (no drivers), and not the optional ones Windows only offers on request, so the
+        # number matches what Install-WindowsUpdates.ps1 would install.
+        $pendingCount = @($searcher.Search("IsInstalled=0 and IsHidden=0 and Type='Software'").Updates | Where-Object { -not $_.BrowseOnly }).Count
     }
     catch { } # leave at 0 rather than fail the whole deep check over this one secondary number
     $result.updates = @{

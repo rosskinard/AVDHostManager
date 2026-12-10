@@ -72,6 +72,33 @@ if ($statusButton) {
     Assert ($statusButton.Content -eq '▾') "Filter button should drop its active glyph after clearing, shows '$($statusButton.Content)'."
 }
 
+$module = Get-Module AVDHostManager
+# A column filter is named in the report header, and one left behind by new data is dropped instead
+# of hiding every row.
+& $module {
+    $ui = $script:Ui
+    $set = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $null = $set.Add('Available')
+    $ui.ColumnFilters['Status'] = $set
+}
+$filterText = & $module { Get-AhmGridFilterText }
+Assert ($filterText -eq 'AVD status: Available') "Report filter text for a column filter is '$filterText'."
+& $module { Update-AhmColumnFilters }
+Assert ($ui.ColumnFilters.ContainsKey('Status')) 'A column filter whose value is still in the grid should be kept.'
+& $module {
+    $ui = $script:Ui
+    $ui.ColumnFilters.Clear()
+    foreach ($entry in @{ DeepAge = @('9 days ago', ''); Status = @('NoSuchStatus') }.GetEnumerator()) {
+        $set = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($value in $entry.Value) { $null = $set.Add($value) }
+        $ui.ColumnFilters[$entry.Key] = $set
+    }
+    Update-AhmColumnFilters
+    $ui.View.Refresh()
+}
+Assert ($ui.ColumnFilters.Count -eq 0) 'Column filters whose values are gone should be dropped.'
+Assert (@($ui.View | ForEach-Object { $_ }).Count -eq $rows.Count) 'Dropping stale column filters should show every row again.'
+
 # Sorting itself (CanUserSort=True, restored this round) is stock WPF DataGrid behavior, driven by
 # DataGridColumnHeader's own low-level mouse handling rather than purely the Click routed event, so it
 # cannot be reliably exercised by synthesizing a click here. What this smoke test can and should check

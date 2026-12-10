@@ -195,6 +195,13 @@ Describe 'Get-AhmPowerActions' {
         ($actions | Where-Object Id -eq 'StopVm').Allowed | Should -BeFalse
     }
 
+    It 'offers Stop for a VM that is stopped but still billed' {
+        $actions = @(Get-AhmPowerActions -PowerState 'stopped' -PowerKnown $true)
+        ($actions | Where-Object Id -eq 'StartVm').Allowed | Should -BeTrue
+        ($actions | Where-Object Id -eq 'StopVm').Allowed | Should -BeTrue
+        ($actions | Where-Object Id -eq 'RestartVm').Allowed | Should -BeFalse
+    }
+
     It 'allows only Restart and Stop when the VM is running' {
         $actions = @(Get-AhmPowerActions -PowerState 'running' -PowerKnown $true)
         ($actions | Where-Object Id -eq 'StartVm').Allowed | Should -BeFalse

@@ -98,6 +98,7 @@ Describe 'Get-AhmDeepFinding' {
 
     It 'flags updates that are pending but not yet failing' {
         Get-Ids (New-Deep -Data (New-DeepData @{ updates = @{ pending = 3 } })) | Should -Be @('UpdatesPending')
+        InModuleScope AVDHostManager { (New-AhmFinding -Id 'UpdatesPending' -Detail 'x').Severity | Should -Be 'Info' }
         Get-Ids (New-Deep -Data (New-DeepData @{ updates = @{ pending = 0 } })) | Should -BeNullOrEmpty
     }
 

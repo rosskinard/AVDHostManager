@@ -8,8 +8,10 @@ $result = @{ ok = $false; message = ''; steps = @(); installed = 0; rebootRequir
 try {
     $session = New-Object -ComObject Microsoft.Update.Session
     $searcher = $session.CreateUpdateSearcher()
-    $searchResult = $searcher.Search('IsInstalled=0 and IsHidden=0')
-    $updates = @($searchResult.Updates)
+    # Software updates only: no drivers, and none of the optional updates Windows offers only on
+    # request (BrowseOnly), so this installs what Windows Update itself would install automatically.
+    $searchResult = $searcher.Search("IsInstalled=0 and IsHidden=0 and Type='Software'")
+    $updates = @($searchResult.Updates | Where-Object { -not $_.BrowseOnly })
     if ($updates.Count -eq 0) {
         $result.ok = $true
         $result.message = 'No pending updates were found.'

@@ -292,7 +292,7 @@ function Update-AhmBackgroundJob {
     }
     if ($job.OnTick) { try { & $job.OnTick } catch { } }
     $seconds = [int][math]::Floor(([datetime]::UtcNow - $job.StartedAt).TotalSeconds)
-    $ui.ElapsedText.Text = if ($seconds -ge 60) { "{0}m {1:D2}s" -f [int]($seconds / 60), ($seconds % 60) } else { "${seconds}s" }
+    $ui.ElapsedText.Text = if ($seconds -ge 60) { "{0}m {1:D2}s" -f [int][math]::Floor($seconds / 60), ($seconds % 60) } else { "${seconds}s" }
     if (-not $job.Handle.IsCompleted) { return }
 
     $output = @()
@@ -555,6 +555,7 @@ function Set-AhmSnapshot {
     $ui.Access = if ($Snapshot.PSObject.Properties['Access']) { $Snapshot.Access } else { $null }
     $ui.Rows.Clear()
     foreach ($row in $Snapshot.Rows) { $ui.Rows.Add($row) }
+    Update-AhmColumnFilters
     if ($ui.PendingSelect) { $selectedName = $ui.PendingSelect; $ui.PendingSelect = $null }
     if ($selectedName) {
         $again = $ui.Rows | Where-Object HostName -eq $selectedName | Select-Object -First 1
@@ -634,6 +635,33 @@ function Set-AhmFilterButtonGlyph {
     param($Button, [bool] $Active)
     if (-not $Button) { return }
     $Button.Content = if ($Active) { '▾●' } else { '▾' }
+}
+
+function Update-AhmColumnFilters {
+    <#
+    .SYNOPSIS
+    Drops column filters that the grid's new values have left behind, so a filter can never quietly
+    hide every row. Filters hold the display text that was ticked. Age columns ("3 h ago") change
+    their text over time, so such a filter is dropped as soon as one of its ticked values is gone;
+    any other filter is dropped when none of its ticked values is left.
+    #>
+    $ui = $script:Ui
+    if (-not $ui.ColumnFilters.Count) { return }
+    $changing = 'DeepAge', 'UptimeText', 'ConnectionText'
+    foreach ($property in @($ui.ColumnFilters.Keys)) {
+        $present = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($row in $ui.Rows) { $null = $present.Add([string]$row.$property) }
+        $ticked = @($ui.ColumnFilters[$property])
+        $left = @($ticked | Where-Object { $present.Contains($_) })
+        $stale = if ($property -in $changing) { $left.Count -lt $ticked.Count } else { $left.Count -eq 0 }
+        if (-not $stale) { continue }
+        $null = $ui.ColumnFilters.Remove($property)
+        foreach ($column in $ui.HostGrid.Columns) {
+            if ($column.Header -is [string]) { continue }
+            $button = @($column.Header.Children | Where-Object { $_ -is [System.Windows.Controls.Button] -and $_.Tag -eq $property })[0]
+            if ($button) { Set-AhmFilterButtonGlyph -Button $button -Active $false }
+        }
+    }
 }
 
 function Confirm-AhmColumnFilter {
@@ -904,6 +932,7 @@ function Update-AhmDeepRows {
     Add-AhmDeepResult -Rows $rows -DeepResults $ui.DeepResults -Settings $ui.Settings
     if ($ui.Access) { Set-AhmRowAccess -Rows $rows -Access $ui.Access -HostPool $ui.Snapshot.HostPool }
     elseif (-not $ui.Demo) { Set-AhmRowAccess -Rows $rows -HostPool $ui.Snapshot.HostPool -AccessUnknown }
+    Update-AhmColumnFilters
     $ui.View.Refresh()
     $selected = $ui.HostGrid.SelectedItem
     $ui.DetailContent.DataContext = $null

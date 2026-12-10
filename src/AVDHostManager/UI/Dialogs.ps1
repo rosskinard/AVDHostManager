@@ -325,6 +325,11 @@ function Get-AhmGridFilterText {
     $parts = [System.Collections.Generic.List[string]]::new()
     if ($ui.StateFilterCombo.SelectedIndex -gt 0) { $parts.Add("shown: $($ui.StateFilterCombo.SelectedItem.Content)") }
     if (-not [string]::IsNullOrWhiteSpace($ui.SearchBox.Text)) { $parts.Add("search: '$($ui.SearchBox.Text.Trim())'") }
+    foreach ($property in @($ui.ColumnFilters.Keys | Sort-Object)) {
+        $values = @($ui.ColumnFilters[$property] | Sort-Object | ForEach-Object { if ($_) { $_ } else { '(blank)' } })
+        $shown = (@($values | Select-Object -First 4) -join ', ') + $(if ($values.Count -gt 4) { " and $($values.Count - 4) more" })
+        $parts.Add("$(Get-AhmColumnDisplayName $property): $shown")
+    }
     $parts -join ', '
 }
 
