@@ -331,7 +331,8 @@ function Get-AhmDeepFinding {
         # which update, by number and name, and why, without opening the VM.
         $list = (@($data.updates.failures) | Where-Object { $_ } | ForEach-Object {
                 $kb = if ($_.kb) { "$($_.kb) " } else { '' }
-                $why = if ($_.description) { ": $(([string]$_.description).TrimEnd('.'))" } else { '' }
+                $text = Get-AhmWindowsUpdateErrorText -HResult $_.hresult -Description $_.description
+                $why = if ($text) { ": $($text.TrimEnd('.'))" } else { '' }
                 "$kb$($_.name) — $($_.hresult)$why"
             }) -join '; '
         & $add 'UpdatesFailing' "$($data.updates.failed) update(s) failed in the last 30 days and have not installed since: $list."
@@ -523,4 +524,77 @@ function Add-AhmDeepResult {
         $row.DeepFields = @(Get-AhmDeepField -Deep $deep -Now $Now)
         Update-AhmRowState -Row $row
     }
+}
+
+# --- Windows Update error codes -------------------------------------------------------------------
+# The VM describes a failed update with Marshal.GetExceptionForHR, which knows only general Windows
+# codes: for most Windows Update codes (0x8024xxxx) it gives "Exception from HRESULT: 0x8024...", which
+# tells the operator nothing. These are the codes seen most often on session hosts, in plain words.
+$script:AhmWindowsUpdateErrors = @{
+    '0x80070002' = 'A file the update needed was missing, often a damaged download.'
+    '0x80070005' = 'Access was denied.'
+    '0x8007000E' = 'Not enough memory to finish.'
+    '0x80070070' = 'Not enough disk space.'
+    '0x800705B4' = 'The operation timed out.'
+    '0x80070643' = 'The update''s installer failed (common with .NET and Defender updates; a restart and retry usually works).'
+    '0x80070BC2' = 'Installed, but a restart is needed to finish.'
+    '0x80070BC9' = 'A restart from an earlier install has to happen first.'
+    '0x80073712' = 'The Windows component store is damaged (DISM /RestoreHealth usually repairs it).'
+    '0x800F081F' = 'Source files the update needed could not be found.'
+    '0x800F0831' = 'Files from an earlier update are missing from the component store.'
+    '0x800F0922' = 'The update could not finish installing (often a full System Reserved partition or a blocked connection).'
+    '0x8024000B' = 'The operation was cancelled.'
+    '0x80240016' = 'Another install was running or a restart was pending.'
+    '0x80240017' = 'The update does not apply to this computer.'
+    '0x8024001E' = 'The Windows Update service stopped, or Windows was shutting down.'
+    '0x80240022' = 'Every update in the operation failed.'
+    '0x8024002E' = 'Windows Update is turned off by policy.'
+    '0x80240438' = 'The update service could not be reached (proxy or firewall).'
+    '0x80240FFF' = 'Windows Update hit an unexpected error.'
+    '0x8024200D' = 'The update needs more files downloaded; Windows will retry.'
+    '0x80242016' = 'The update was left in an unexpected state after the restart.'
+    '0x80244018' = 'The update server refused the request (HTTP 403), often a proxy or firewall.'
+    '0x80244019' = 'The update server could not find the file (HTTP 404).'
+    '0x8024401C' = 'The request to the update server timed out.'
+    '0x80244022' = 'The update server was unavailable (HTTP 503).'
+    '0x8024402C' = 'The update server name could not be resolved (proxy or DNS).'
+    '0x80246007' = 'The update was not downloaded.'
+    '0x80246008' = 'The download service (BITS) could not be reached.'
+}
+
+function Get-AhmWindowsUpdateErrorText {
+    <#
+    .SYNOPSIS
+    A readable description for a Windows Update HRESULT ("0x80240022"): the table above first, then
+    the VM's own description unless it is the generic "Exception from HRESULT" text, then a broad
+    description by Windows Update code range. Empty when none of these says anything useful.
+    #>
+    param([string] $HResult, [string] $Description)
+    $code = ([string]$HResult).Trim().ToUpperInvariant() -replace '^0X', '0x'
+    if ($script:AhmWindowsUpdateErrors.ContainsKey($code)) { return $script:AhmWindowsUpdateErrors[$code] }
+    $own = ([string]$Description).Trim()
+    if ($own -and $own -notmatch '^(Exception from HRESULT|Error HRESULT|Unknown error)') { return $own }
+    switch -Regex ($code) {
+        '^0x8024[45]' { return 'Windows Update could not talk to the update server (network, proxy or firewall).' }
+        '^0x80246' { return 'Windows Update could not download the update.' }
+        '^0x80242' { return 'The update''s installer reported a problem.' }
+        '^0x8024' { return 'Windows Update reported an error.' }
+    }
+    ''
+}
+
+function Add-AhmWindowsUpdateErrorText {
+    <#
+    .SYNOPSIS
+    Puts a readable description after each HRESULT in a message from Install-WindowsUpdates.ps1, e.g.
+    "KB5012599 (0x80240022)" becomes "KB5012599 (0x80240022: Every update in the operation failed)".
+    Codes with nothing useful to add are left as they are.
+    #>
+    param([string] $Text)
+    if (-not $Text) { return $Text }
+    [regex]::Replace($Text, '0x[0-9A-Fa-f]{8}', {
+            param($m)
+            $why = Get-AhmWindowsUpdateErrorText -HResult $m.Value
+            if ($why) { "$($m.Value): $($why.TrimEnd('.'))" } else { $m.Value }
+        })
 }

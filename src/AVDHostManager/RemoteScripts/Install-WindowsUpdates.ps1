@@ -40,7 +40,7 @@ try {
         $failedTitles = [System.Collections.Generic.List[string]]::new()
         for ($i = 0; $i -lt $toInstall.Count; $i++) {
             $updateResult = $installResult.GetUpdateResult($i)
-            if ($updateResult.ResultCode -in 2, 3) { $succeeded++ } else { $failedTitles.Add($toInstall.Item($i).Title) }
+            if ($updateResult.ResultCode -in 2, 3) { $succeeded++ } else { $failedTitles.Add(('{0} (0x{1:X8})' -f $toInstall.Item($i).Title, $updateResult.HResult)) }
         }
         $result.installed = $succeeded
         $result.rebootRequired = [bool]$installResult.RebootRequired

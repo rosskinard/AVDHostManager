@@ -13,6 +13,21 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-09 — Mac — **Review findings 9 and 6 fixed.** 235 mocked tests + smoke test pass; nothing
+  run against real Azure.
+  1. (9) The 30 s post-fix re-check timers are kept in `$ui.DelayedDeepTimers`; `Close-AhmMainWindow`
+     sets `$ui.Closed` and stops and clears them, and the tick does nothing once the window is closed,
+     so no Run Command starts after the window is gone. The smoke test checks this.
+  2. (6) `Get-AhmWindowsUpdateErrorText` (Health/DeepHealth.ps1) gives plain words for about 30 common
+     Windows Update and servicing codes. Unknown codes keep the VM's own description unless it is the
+     generic "Exception from HRESULT" text, then fall back to a broad description by code range
+     (server/network, download, installer). Used in the `UpdatesFailing` finding, and
+     `Add-AhmWindowsUpdateErrorText` adds the words after each code in the Install updates result.
+     `Install-WindowsUpdates.ps1` now lists each failed update as "Title (0xHRESULT)".
+  **Unverified:** which codes real hosts actually report; the remote script's per-update `HResult`.
+  **Next on the work laptop:** after a deep check on a host with failed updates, report the codes and
+  whether the descriptions read well (send codes only, no host names), so the table can grow.
+
 - 2026-12-09 — Mac — **`RestartAgentServices` needs Force again with an active session**
   (`Disruptive = $true`), reversing round 2 item 7 at the person's decision: the claim that the restart
   never drops a session is untested. To relax it again, first show it on the test pool (one host, a

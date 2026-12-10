@@ -115,7 +115,7 @@ function New-AhmDemoSnapshot {
         PendingReboot      = @{ Data = @{ reboot = @{ pending = $true; reasons = @('Windows Update', 'Component servicing') } } }
         UpdatesFailing     = @{ Data = @{ updates = @{ lastInstallUtc = $Now.AddDays(-41).ToString('o'); failed = 2; failures = @(
                     @{ kb = 'KB5012599'; name = '2026-11 Cumulative Update for Windows 11'; hresult = '0x80070643'; description = 'Windows Update encountered an unknown error.' }
-                    @{ kb = ''; name = 'Microsoft Edge Update'; hresult = '0x80240022'; description = 'Operation did not complete because there is no logon session.' }
+                    @{ kb = ''; name = 'Microsoft Edge Update'; hresult = '0x80240022'; description = 'Exception from HRESULT: 0x80240022' }
                 ) } } }
         UpdatesPending     = @{ Data = @{ updates = @{ pending = 3 } } }
         OsBuildBehind      = @{ Data = @{ os = @{ version = '10.0.26100.4061' } } }

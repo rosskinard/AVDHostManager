@@ -48,6 +48,10 @@ function New-AhmMainWindow {
         LatestAgentVersion   = $null   # Microsoft's current Production release, once Start-AhmAgentVersionCheck finds it
         AgentVersionCheckJob = $null
         AgentVersionCheckTimer = $null
+        # 30 s post-fix re-check timers still waiting; Close-AhmMainWindow stops them so none fires
+        # (and starts Run Command on Azure) after the window is gone.
+        DelayedDeepTimers = [System.Collections.Generic.List[object]]::new()
+        Closed = $false
         # Keyed by a run id (not a single field): several fixes/deep checks can be started without
         # waiting for an earlier one to finish. The shared background runspace still runs one Azure
         # call at a time regardless (Invoke-AhmBackground's own queue), in the order they were started;
@@ -204,6 +208,9 @@ function Show-AhmMainWindow {
 function Close-AhmMainWindow {
     $ui = $script:Ui
     if (-not $ui) { return }
+    $ui.Closed = $true
+    foreach ($delayed in @($ui.DelayedDeepTimers)) { $delayed.Stop() }
+    $ui.DelayedDeepTimers.Clear()
     $ui.JobTimer.Stop()
     $ui.RefreshTimer.Stop()
     if (-not $ui.Demo) {
@@ -908,8 +915,12 @@ function Start-AhmDelayedDeepScan {
     $timer.Tag = $Rows   # not a captured local variable: the Tag survives independently of PowerShell scope
     $timer.Add_Tick({
             $this.Stop()
+            $ui = $script:Ui
+            if ($ui) { $null = $ui.DelayedDeepTimers.Remove($this) }
+            if (-not $ui -or $ui.Closed) { return }   # the window closed: no Azure work for it
             Start-AhmDeepScan -Rows @($this.Tag) -Quiet
         })
+    $script:Ui.DelayedDeepTimers.Add($timer)
     $timer.Start()
 }
 

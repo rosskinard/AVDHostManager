@@ -321,7 +321,15 @@ if ($ScreenshotPath) {
     try { $encoder.Save($stream) } finally { $stream.Dispose() }
 }
 
+# A post-fix re-check still waiting when the window closes must not fire later (finding 9).
+& $module { param($Row) Start-AhmDelayedDeepScan -Rows @($Row) } $diskRow
+$delayed = @($ui.DelayedDeepTimers)
+Assert ($delayed.Count -eq 1 -and $delayed[0].IsEnabled) 'The delayed re-check timer was not tracked or not started.'
+
 $window.Close()
+Assert ($ui.Closed) 'Closing the main window did not mark it closed.'
+Assert (-not $delayed[0].IsEnabled) 'The delayed re-check timer still runs after the main window closed.'
+Assert ($ui.DelayedDeepTimers.Count -eq 0) 'Delayed re-check timers were not cleared when the window closed.'
 Remove-Item $env:AHM_SETTINGS_PATH -ErrorAction SilentlyContinue
 
 if ($failures.Count) {

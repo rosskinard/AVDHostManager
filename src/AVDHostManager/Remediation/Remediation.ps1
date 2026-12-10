@@ -428,6 +428,9 @@ $script:AhmRemediationHandlers = @{
         Add-AhmStep $ctx 'Download and install pending Windows updates on the VM' {
             $script:AhmLastScriptResult = Invoke-AhmRunCommand -VmResourceId $ctx.VmResourceId -ScriptName 'Install-WindowsUpdates' -TimeoutSeconds 3600
         }
+        if ($script:AhmLastScriptResult) {
+            $script:AhmLastScriptResult.Message = Add-AhmWindowsUpdateErrorText $script:AhmLastScriptResult.Message
+        }
         Assert-AhmScriptResult $ctx $script:AhmLastScriptResult
     }
 

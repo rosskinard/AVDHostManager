@@ -91,9 +91,22 @@ Describe 'Get-AhmDeepFinding' {
         $finding.Detail | Should -Match 'KB5012599'
         $finding.Detail | Should -Match 'Cumulative Update for Windows 11'
         $finding.Detail | Should -Match '0x80070643'
-        $finding.Detail | Should -Match 'Windows Update encountered an unknown error\.'
+        $finding.Detail | Should -Match "0x80070643: The update's installer failed" -Because 'a known code reads better than the VM''s generic text'
         Get-Ids (New-Deep -Data (New-DeepData @{ intune = @{ enrolled = $false; ime = 'Missing' } })) | Should -Be @('IntuneNotEnrolled')
         Get-Ids (New-Deep -Data (New-DeepData @{ intune = @{ enrolled = $true; ime = 'Missing' } })) | Should -BeNullOrEmpty -Because 'the extension only installs when Intune needs it'
+    }
+
+    It 'describes Windows Update codes in plain words' {
+        InModuleScope AVDHostManager {
+            Get-AhmWindowsUpdateErrorText -HResult '0x80240022' -Description 'Exception from HRESULT: 0x80240022' | Should -Be 'Every update in the operation failed.'
+            Get-AhmWindowsUpdateErrorText -HResult '0X8024402c' | Should -Match 'could not be resolved' -Because 'case does not matter'
+            Get-AhmWindowsUpdateErrorText -HResult '0x80244ABC' -Description 'Exception from HRESULT: 0x80244ABC' | Should -Match 'could not talk to the update server' -Because 'unknown codes fall back to their range'
+            Get-AhmWindowsUpdateErrorText -HResult '0x80246ABC' | Should -Be 'Windows Update could not download the update.'
+            Get-AhmWindowsUpdateErrorText -HResult '0x80071234' -Description 'Some real text.' | Should -Be 'Some real text.' -Because 'a useful VM description is kept'
+            Get-AhmWindowsUpdateErrorText -HResult '0x80071234' -Description 'Exception from HRESULT: 0x80071234' | Should -BeNullOrEmpty
+            Add-AhmWindowsUpdateErrorText '1 of 2 update(s) installed; failed: KB1 (0x80240022); KB2 (0x80071234)' |
+                Should -Be '1 of 2 update(s) installed; failed: KB1 (0x80240022: Every update in the operation failed); KB2 (0x80071234)'
+        }
     }
 
     It 'flags updates that are pending but not yet failing' {
@@ -370,6 +383,13 @@ Describe 'Disk and Intune fixes' {
         $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId InstallWindowsUpdates -HostPool $script:Pool -Settings $script:Settings
         $result.Outcome | Should -Be 'Failed'
         $result.Message | Should -Match 'failed: KB123'
+    }
+
+    It 'adds readable text to Windows Update codes in the install result' {
+        $global:AhmScriptOutput = 'AHM-RESULT:{"ok":false,"message":"Windows Update failed: Exception from HRESULT: 0x8024402C"}'
+        $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId InstallWindowsUpdates -HostPool $script:Pool -Settings $script:Settings
+        $result.Outcome | Should -Be 'Failed'
+        $result.Message | Should -Match '0x8024402C: The update server name could not be resolved'
     }
 }
 
