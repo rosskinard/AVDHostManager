@@ -206,28 +206,28 @@
           <DataGridTextColumn Binding="{Binding PowerStateLabel}" Width="90" ElementStyle="{StaticResource PowerText}">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="PowerStateLabel"/><TextBlock Text="Power"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding SessionSummary}" Width="150" ElementStyle="{StaticResource SessionText}">
+          <DataGridTextColumn Binding="{Binding SessionSummary}" SortMemberPath="SessionCount" Width="150" ElementStyle="{StaticResource SessionText}">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="SessionSummary"/><TextBlock Text="Sessions"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
           <DataGridTextColumn Binding="{Binding Drain}" Width="52">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="Drain"/><TextBlock Text="Drain"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding DiskText}" Width="86">
+          <DataGridTextColumn Binding="{Binding DiskText}" SortMemberPath="DiskSort" Width="86">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="DiskText"/><TextBlock Text="C: free"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding UptimeText}" Width="80">
+          <DataGridTextColumn Binding="{Binding UptimeText}" SortMemberPath="UptimeSort" Width="80">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="UptimeText"/><TextBlock Text="Uptime"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding DeepAge}" Width="90">
+          <DataGridTextColumn Binding="{Binding DeepAge}" SortMemberPath="DeepSort" Width="90">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="DeepAge"/><TextBlock Text="Deep check"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
           <DataGridTextColumn Binding="{Binding IntuneText}" Width="130">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="IntuneText"/><TextBlock Text="Intune"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding ConnectionText}" Width="110">
+          <DataGridTextColumn Binding="{Binding ConnectionText}" SortMemberPath="ConnectionSort" Width="110">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="ConnectionText"/><TextBlock Text="Last connection"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
-          <DataGridTextColumn Binding="{Binding AgentVersion}" Width="110">
+          <DataGridTextColumn Binding="{Binding AgentVersion}" SortMemberPath="AgentSort" Width="110">
             <DataGridTextColumn.Header><DockPanel><Button Style="{StaticResource FilterHeaderButton}" Tag="AgentVersion"/><TextBlock Text="Agent"/></DockPanel></DataGridTextColumn.Header>
           </DataGridTextColumn>
         </DataGrid.Columns>

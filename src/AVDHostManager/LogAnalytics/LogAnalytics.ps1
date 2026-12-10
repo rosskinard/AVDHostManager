@@ -232,6 +232,7 @@ function Add-AhmConnectionResult {
         if (-not $Activity -or $Activity.Status -ne 'Found') {
             $row.Connection = $null
             $row.ConnectionText = ''
+            $row.ConnectionSort = [double]-2
             $row.ConnectionFindings = @()
             $row.ConnectionFields = @()
             $row.ConnectionCheckText = if ($Activity -and $Activity.Message) { $Activity.Message } else { 'Not read.' }
@@ -241,6 +242,8 @@ function Add-AhmConnectionResult {
         $row.Connection = $summary
         $row.ConnectionFindings = @(Get-AhmConnectionFinding $summary)
         $row.ConnectionText = if ($summary.LastAttemptFailed) { 'Failed' } elseif ($summary.LastConnected) { Format-AhmAge ($Now - $summary.LastConnected) } else { "none in $($Activity.Hours) h" }
+        # Failed first, then most recent connection, then hosts nobody connected to.
+        $row.ConnectionSort = if ($summary.LastAttemptFailed) { [double]-1 } elseif ($summary.LastConnected) { [double]($Now - $summary.LastConnected).TotalSeconds } else { [double]::MaxValue }
         $row.ConnectionCheckText = "From Log Analytics ($($Activity.Workspace.Name)), last $($Activity.Hours) hours.$(if ($Activity.Message) { " $($Activity.Message)" })"
         $row.ConnectionFields = @(
             [pscustomobject]@{ Label = 'Last connected'; Value = if ($summary.LastConnected) { "$($summary.LastConnected.ToLocalTime().ToString('g')) ($(Format-AhmAge ($Now - $summary.LastConnected)))" } else { "not in the last $($Activity.Hours) h" } }

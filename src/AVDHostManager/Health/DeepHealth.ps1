@@ -482,7 +482,8 @@ function Add-AhmDeepResult {
         if ($row.PSObject.Properties['ConnectionFindings']) { $quick += @($row.ConnectionFindings) }
         if (-not $deep) {
             $row.Findings = $quick
-            $row.DeepFresh = $false; $row.DeepCheckedAt = $null; $row.DeepAge = ''; $row.DiskText = ''; $row.DeepFields = @()
+            $row.DeepFresh = $false; $row.DeepCheckedAt = $null; $row.DeepAge = ''; $row.DiskText = ''; $row.UptimeText = ''; $row.DeepFields = @()
+            $row.DiskSort = [double]-1; $row.UptimeSort = [double]-1; $row.DeepSort = [double]-1
             $row.DeepCheckText = 'Not run yet. Use "Deep check…" to look inside the VM (disk, updates, agent, logons, join).'
             Update-AhmRowState -Row $row
             continue
@@ -509,6 +510,9 @@ function Add-AhmDeepResult {
         $row.DiskText = if ($deep.Data.disk.sizeGB) { "$([math]::Round([double]$deep.Data.disk.freeGB)) GB ($([math]::Round(100 * $deep.Data.disk.freeGB / $deep.Data.disk.sizeGB))%)" } else { '' }
         $boot = ConvertTo-AhmUtc $deep.Data.os.bootUtc
         $row.UptimeText = if ($boot) { Format-AhmUptime ($Now - $boot) } else { '' }
+        $row.DiskSort = if ($deep.Data.disk.sizeGB) { [double]$deep.Data.disk.freeGB } else { [double]-1 }
+        $row.UptimeSort = if ($boot) { [double]($Now - $boot).TotalSeconds } else { [double]-1 }
+        $row.DeepSort = [double]$age.TotalSeconds
         $when = "$($deep.CheckedAt.ToLocalTime().ToString('g')) ($($row.DeepAge))"
         $row.DeepCheckText = switch ($deep.Outcome) {
             'Checked' { if ($row.DeepFresh) { "Checked $when." } else { "Checked $when — older than $staleHours hours, run it again." } }

@@ -13,6 +13,18 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-09 — Mac — **Column sorting verified with real mouse clicks; numeric sort keys added.**
+  `tests/Smoke/Invoke-RealClickSortTest.ps1` (new, not part of `Invoke-Tests.ps1`; needs an interactive
+  desktop and takes over the mouse for ~20 s) opens the demo window on screen and uses
+  `SetCursorPos` + `mouse_event`: all 14 column headers sort ascending then descending, a real click
+  on a ▾ button opens the popup without changing the sort, and a sorted grid stays sorted after a
+  column filter is applied. That closes the "not fully verified" item from round 3. It also showed
+  six columns sorting by display text ("10 GB" before "9 GB", agent 1.0.10 before 1.0.9): Sessions,
+  C: free, Uptime, Deep check, Last connection and Agent now use `SortMemberPath` with numeric row
+  keys (`SessionCount`, `DiskSort`, `UptimeSort`, `DeepSort`, `ConnectionSort`, `AgentSort`; unknown
+  = -1, so blank rows group at one end). Filters still use the display text. 232 mocked tests + smoke
+  test pass. Nothing to re-test on the work laptop beyond normal use.
+
 - 2026-12-09 — Work laptop — **Third round of real-use feedback: concurrency, sort+filter, two
   real bugs.** None of this re-verified against real Azure yet (mocked Pester suite + WPF smoke test
   only: 230 tests + smoke test pass).

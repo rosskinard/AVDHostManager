@@ -178,6 +178,15 @@ function Get-AhmPowerActions {
     )
 }
 
+function ConvertTo-AhmVersionSortKey {
+    <#
+    .SYNOPSIS
+    A text key that sorts version numbers in numeric order (1.0.9 before 1.0.10).
+    #>
+    param([AllowNull()] [string] $Version)
+    (@("$Version" -split '\.' | ForEach-Object { if ($_ -match '^\d+$') { $_.PadLeft(8, '0') } else { $_ } }) -join '.')
+}
+
 function New-AhmHostRows {
     <#
     .SYNOPSIS
@@ -256,6 +265,12 @@ function New-AhmHostRows {
             AllowNewSession = $sh.AllowNewSession
             Drain           = if ($sh.AllowNewSession) { '' } else { 'On' }
             AgentVersion    = $sh.AgentVersion
+            # Sort keys: the grid sorts these columns by number, not by their display text.
+            AgentSort       = ConvertTo-AhmVersionSortKey $sh.AgentVersion
+            DiskSort        = [double]-1
+            UptimeSort      = [double]-1
+            DeepSort        = [double]-1
+            ConnectionSort  = [double]-2
             LastHeartBeat   = $sh.LastHeartBeat
             StatusTimestamp = $sh.StatusTimestamp
             UpdateState     = $sh.UpdateState
