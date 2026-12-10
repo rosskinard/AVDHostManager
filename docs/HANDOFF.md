@@ -13,6 +13,11 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-09 — Mac — **`RestartAgentServices` needs Force again with an active session**
+  (`Disruptive = $true`), reversing round 2 item 7 at the person's decision: the claim that the restart
+  never drops a session is untested. To relax it again, first show it on the test pool (one host, a
+  connected test session, run approved in chat) and record the result here. 233 tests + smoke pass.
+
 - 2026-12-09 — Mac — **Review of today's three work-laptop rounds; five fixes.** 233 mocked tests +
   smoke test pass; none of it run against real Azure.
   1. `UpdatesPending` is Info, as the round-2 entry said (the catalogue had Warning, which would have

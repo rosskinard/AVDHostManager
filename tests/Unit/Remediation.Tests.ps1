@@ -131,12 +131,12 @@ Describe 'Invoke-AhmRemediation' {
         @($global:AhmCalls | Where-Object { $_ -like 'POST*deallocate*' }).Count | Should -Be 0
     }
 
-    It 'restarts agent services silently even with an active session, since it does not disconnect the user' {
+    It 'does not restart agent services under an active session without Force' {
         Mock -ModuleName AVDHostManager Get-AzWvdUserSession { [pscustomobject]@{ Name = 'hp-test/vm-001.corp.example/1'; UserPrincipalName = 'alice@contoso.example'; SessionState = 'Active' } }
         $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId RestartAgentServices -HostPool $script:Pool -Settings $script:Settings
-        $result.Outcome | Should -Be 'Succeeded'
-        Should -Invoke -ModuleName AVDHostManager Send-AzWvdUserSessionMessage -Times 0
-        Should -Invoke -ModuleName AVDHostManager Get-AzWvdUserSession -Times 0   # not disruptive: never even checks for a session
+        $result.Outcome | Should -Be 'Skipped'
+        $result.Message | Should -Match 'active session'
+        @($global:AhmCalls | Where-Object { $_ -like 'POST*runCommand*' }).Count | Should -Be 0
     }
 
     It 'starts a deallocated VM for a Run Command and deallocates it afterwards' {

@@ -15,8 +15,10 @@ $script:AhmPowerRestoreActions = @('Microsoft.Compute/virtualMachines/start/acti
 
 $script:AhmRemediationCatalogue = [ordered]@{
     RestartAgentServices   = @{
-        Name = 'Restart agent services'; Kind = 'RunCommand'; Disruptive = $false
-        Description = 'Restarts the Remote Desktop Agent Boot Loader and agent services on the VM. Safe with an active session: it does not log the user off or drop their connection, so it runs without asking for Force.'
+        # Disruptive until a run on the test pool shows a connected session survives the restart: with
+        # an active session it needs Force, like every other fix that can affect a connected user.
+        Name = 'Restart agent services'; Kind = 'RunCommand'; Disruptive = $true
+        Description = 'Restarts the Remote Desktop Agent Boot Loader and agent services on the VM. A connected user can be disconnected.'
         PoolActions = @(); VmActions = $script:AhmRunCommandActions
     }
     RestartVm              = @{
