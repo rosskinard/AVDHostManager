@@ -5,7 +5,7 @@ function Show-AhmUserLookupWindow {
     $ui = $script:Ui
     if ($ui.Lookup -and $ui.Lookup.Window.IsVisible) {
         $ui.Lookup.Window.Activate()
-        $ui.Lookup.QueryBox.Focus()
+        $null = $ui.Lookup.QueryBox.Focus()   # Focus() returns bool; not suppressing it leaks to output
         return
     }
     $xaml = @'
@@ -148,7 +148,7 @@ function Show-AhmUserLookupWindow {
         })
     $window.Add_Closed({ $script:Ui.Lookup = $null })
     $window.Show()
-    $lookup.QueryBox.Focus()
+    $null = $lookup.QueryBox.Focus()   # Focus() returns bool; not suppressing it leaks to output
 }
 
 function Start-AhmUserLookup {

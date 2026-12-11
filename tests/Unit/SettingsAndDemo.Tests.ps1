@@ -62,3 +62,19 @@ Describe 'New-AhmDemoSnapshot' {
         $script:Demo.Rows.AssignedUser | Where-Object { $_ } | ForEach-Object { $_ | Should -Match '@contoso\.example$' }
     }
 }
+
+Describe 'Get-AhmPortalUrl' {
+    It 'links straight to the VM resource, in the signed-in tenant' {
+        $url = Get-AhmPortalUrl -VmResourceId '/subscriptions/sub-1/resourceGroups/rg-vms/providers/Microsoft.Compute/virtualMachines/vm-001' -TenantId 'tenant-1'
+        $url | Should -Be 'https://portal.azure.com/#@tenant-1/resource/subscriptions/sub-1/resourceGroups/rg-vms/providers/Microsoft.Compute/virtualMachines/vm-001/overview'
+    }
+
+    It 'omits the tenant segment when no tenant is known' {
+        $url = Get-AhmPortalUrl -VmResourceId '/subscriptions/sub-1/resourceGroups/rg-vms/providers/Microsoft.Compute/virtualMachines/vm-001'
+        $url | Should -Be 'https://portal.azure.com/#resource/subscriptions/sub-1/resourceGroups/rg-vms/providers/Microsoft.Compute/virtualMachines/vm-001/overview'
+    }
+
+    It 'returns nothing when there is no resource id to link to' {
+        Get-AhmPortalUrl -VmResourceId '' -TenantId 'tenant-1' | Should -BeNullOrEmpty
+    }
+}

@@ -240,8 +240,14 @@
           <StackPanel Margin="16,14">
             <TextBlock x:Name="DetailEmptyText" Text="Select a session host to see its details." Foreground="#6B7280"/>
             <StackPanel x:Name="DetailContent" Visibility="Collapsed">
-              <TextBlock Text="{Binding VmName}" FontSize="19" FontWeight="SemiBold"/>
-              <TextBlock Text="{Binding HostName}" Foreground="#6B7280"/>
+              <DockPanel LastChildFill="True">
+                <Button x:Name="OpenInPortalButton" DockPanel.Dock="Right" Content="Open in Azure portal" Padding="10,3" VerticalAlignment="Top"
+                        ToolTip="Opens this VM's Overview page in the Azure portal, in your default browser"/>
+                <StackPanel>
+                  <TextBlock Text="{Binding VmName}" FontSize="19" FontWeight="SemiBold"/>
+                  <TextBlock Text="{Binding HostName}" Foreground="#6B7280"/>
+                </StackPanel>
+              </DockPanel>
 
               <ItemsControl ItemsSource="{Binding DetailFields}" Margin="0,10,0,0">
                 <ItemsControl.ItemTemplate>

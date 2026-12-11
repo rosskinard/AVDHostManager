@@ -13,6 +13,24 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-11 — Work laptop — **"Open in Azure portal" button; one of two stray smoke-test "True"/
+  "False" lines tracked down and fixed.** 238 tests + smoke test pass.
+  1. The detail pane's header now has an "Open in Azure portal" button next to the VM name, opening
+     the VM's Overview page in the default browser (`Get-AhmPortalUrl`, exported and unit-tested;
+     `#@<tenant>/resource<id>/overview`, the portal's own deep-link shape).
+  2. `Invoke-UiSmokeTest.ps1` has printed two bare `True`/`False` lines on every run for a while now,
+     pre-dating today (confirmed: already there right after pulling the Mac side's last round).
+     Tracked one down: `Show-AhmUserLookupWindow`'s last statement in two of its paths was a bare
+     `$lookup.QueryBox.Focus()` — `UIElement.Focus()` returns `bool`, and an unsuppressed last
+     statement becomes a function's own implicit output, which a bare (uncaptured)
+     `& $module { Show-AhmUserLookupWindow }` then prints. Fixed with `$null =`. **The second stray
+     line is still there** (confirmed cosmetic only — 238/238 still pass; it has never caused a test
+     to fail) — somewhere between the same lines 215–235 of the smoke test (the "Find user" section),
+     most likely the same `Focus()`-returns-bool shape somewhere in `Start-AhmUserLookup`'s call
+     chain, not yet pinned down. **Next on the work laptop (or Mac side):** if picking this back up,
+     bisect with a temporary `Write-Host "X"; exit 0` inserted at successive lines in a copy of the
+     smoke test (what found the first one) rather than guessing from the source.
+
 - 2026-12-11 — Work laptop — **Bug: every real fix failed with "Start-AhmNextFixBatch is not
   recognized."** Reported from a real run (screenshot of the error dialog); 235 tests pass.
   The concurrency change two rounds ago (`$ui.FixRuns`/`$ui.DeepRuns`, round 3) used

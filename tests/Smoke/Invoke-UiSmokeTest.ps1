@@ -34,6 +34,10 @@ $ui.HostGrid.SelectedIndex = 0
 $window.UpdateLayout()
 Assert ($ui.DetailContent.Visibility -eq 'Visible') 'Detail pane did not appear after selecting a row.'
 Assert ($ui.DetailContent.DataContext -eq $rows[0]) 'Detail pane is not bound to the selected row.'
+Assert ($ui.OpenInPortalButton.IsEnabled) 'Open in Azure portal button should be enabled once a row is selected.'
+# Not clicked here: a real click would launch a real browser. Get-AhmPortalUrl (what the click
+# handler builds the URL with) has its own unit tests.
+Assert ((Get-AhmPortalUrl -VmResourceId $rows[0].VmResourceId -TenantId 'x') -match [regex]::Escape($rows[0].VmResourceId)) "The portal link for the selected row's own VmResourceId should round-trip through Get-AhmPortalUrl."
 
 $ui.StateFilterCombo.SelectedIndex = 2   # Critical
 $visible = @($ui.View | ForEach-Object { $_ })

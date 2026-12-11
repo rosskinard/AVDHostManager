@@ -6,7 +6,8 @@ $script:AhmControlNames = @(
     'HostPoolCombo', 'ShowPooledCheck', 'RefreshButton', 'AutoRefreshCheck', 'SearchBox', 'StateFilterCombo', 'FindUserButton', 'DeepCheckButton', 'FixButton', 'ExportButton', 'AgentUpdateButton', 'IntuneButton', 'AuditButton',
     'TotalText', 'CriticalText', 'WarningText', 'OkText', 'SnapshotText',
     'HostGrid', 'DetailEmptyText', 'DetailContent', 'BusyBar', 'StatusText', 'ElapsedText',
-    'FilterPopup', 'FilterTitleText', 'FilterClearButton', 'FilterApplyButton', 'FilterSelectAllCheck', 'FilterValueList'
+    'FilterPopup', 'FilterTitleText', 'FilterClearButton', 'FilterApplyButton', 'FilterSelectAllCheck', 'FilterValueList',
+    'OpenInPortalButton'
 )
 
 function Initialize-AhmWpf {
@@ -101,6 +102,7 @@ function New-AhmMainWindow {
     $ui.FixButton.Add_Click({ Start-AhmFixSelected })
     $ui.DeepCheckButton.Add_Click({ Start-AhmDeepCheckSelected })
     $ui.AuditButton.Add_Click({ Open-AhmAuditFolder })
+    $ui.OpenInPortalButton.Add_Click({ Open-AhmVmInPortal -Row $script:Ui.HostGrid.SelectedItem })
     $ui.FindUserButton.Add_Click({ Show-AhmUserLookupWindow })
     $ui.ExportButton.Add_Click({ Save-AhmReportInteractive })
     $ui.AgentUpdateButton.Add_Click({ Show-AhmAgentUpdateWindow })
@@ -748,6 +750,33 @@ function Open-AhmAuditFolder {
     $folder = Get-AhmAuditFolder
     if (-not (Test-Path -LiteralPath $folder)) { $null = New-Item -ItemType Directory -Path $folder -Force }
     Invoke-Item -LiteralPath $folder
+}
+
+function Get-AhmPortalUrl {
+    <#
+    .SYNOPSIS
+    The Azure portal's Overview page for a VM resource id. $null if there is no resource id to link to.
+    #>
+    param([string] $VmResourceId, [string] $TenantId)
+    if (-not $VmResourceId) { return $null }
+    # The portal's own deep-link shape: #@<tenant>/resource<resourceId>/overview. The tenant segment
+    # is only there to land in the right tenant when the signed-in account has more than one; the
+    # resource id alone is enough once the portal is already open in the right tenant.
+    $fragment = if ($TenantId) { "@$TenantId/resource$VmResourceId/overview" } else { "resource$VmResourceId/overview" }
+    "https://portal.azure.com/#$fragment"
+}
+
+function Open-AhmVmInPortal {
+    <#
+    .SYNOPSIS
+    Opens the selected host's VM Overview page in the Azure portal, in the default browser.
+    #>
+    param($Row)
+    if (-not $Row) { return }
+    $url = Get-AhmPortalUrl -VmResourceId $Row.VmResourceId -TenantId $script:Ui.Settings.LastTenantId
+    if (-not $url) { return }
+    try { Start-Process $url }
+    catch { Show-AhmError "The Azure portal could not be opened: $($_.Exception.Message)" }
 }
 
 function Start-AhmFixSelected {

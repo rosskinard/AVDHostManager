@@ -49,6 +49,7 @@
         'Get-AhmAuditEntry'
         'Get-AhmAuditFolder'
         'Get-AhmCredential'
+        'Get-AhmPortalUrl'
     )
     CmdletsToExport      = @()
     VariablesToExport    = @()
