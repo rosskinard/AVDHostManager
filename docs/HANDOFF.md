@@ -13,6 +13,91 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-11 — Work laptop — **Agent reinstall/upgrade now restarts the VM; Operations window now
+  tracks every operation (not just fixes/deep checks) with persisted history; grid right-click (copy
+  cell, copy machine summary, refresh status); "Last checked" timestamp.** 258 tests + smoke test
+  pass (244 → 258). Feedback from a real run: clicking "Reinstall agent" on a host flagged
+  AgentUpdateAvailable left it "not responding, older" afterward — the reinstall reported success but
+  nothing on the host actually changed. Also: "operations" means any button that acts on a machine,
+  not just fixes/deep checks; the Operations window from two rounds ago (below) didn't cover those,
+  had no history once a run finished, and the status bar still looked like nothing was queued behind
+  whatever was actively running.
+  1. **Agent reinstall/upgrade bug.** Read Microsoft's own troubleshooting steps
+     (learn.microsoft.com/azure/virtual-desktop/troubleshoot-agent, "Step 4: Reinstall the agent and
+     boot loader"): install the agent and boot loader MSIs, **then restart the VM** — the agent is not
+     reliably running until the VM comes back up. `RemoteScripts/Reinstall-Agent.ps1` never did the
+     restart; it only polled the `IsRegistered` registry flag for 5 minutes, which uninstalling the old
+     agent does not reliably clear — so a stale `IsRegistered=1` left over from the *old* install could
+     report "registered" immediately, before the freshly-installed agent had done anything, with no
+     reboot ever happening. Fixed in two places: `Reinstall-Agent.ps1` now just confirms the install
+     itself worked (MSI exit codes, the boot loader service exists) and explicitly resets
+     `IsRegistered` to 0 (Microsoft's own fix for a stuck registration) rather than trusting it;
+     `Invoke-AhmAgentInstall` (Remediation.ps1) now restarts the VM itself afterward and verifies it
+     comes back to `running` (reusing `Invoke-AhmVmAction`/`Assert-AhmVmPowerState`, the same pattern
+     `RestartVm` already used) — a restart mid-Run-Command would cut the command off before it could
+     report back, so it has to happen here, not inside the remote script. Catalogue descriptions for
+     ReinstallAgent/UpgradeAgent/ReRegisterHost updated to say so; their `VmActions` now also need
+     `.../virtualMachines/restart/action`. `Complete-AhmFixRun`'s post-fix re-check (30 seconds) is now
+     180 seconds for any fix in `$script:AhmVmRebootRemediationIds` (RestartVm, ReinstallAgent,
+     UpgradeAgent, ReRegisterHost) — a reboot needs real minutes before the OS, the agent, and then
+     Azure's own status all catch up, not the few seconds an in-place control-plane change needs.
+     Unit-tested (a mocked restart happens and is asserted on; a VM that doesn't come back to `running`
+     fails the whole reinstall instead of reporting success; a dry run does neither). **Not yet
+     confirmed against the real tenant** — the next real "Reinstall agent"/"Upgrade agent" run on the
+     test pool should end with the host actually showing the new version and Available, not stuck.
+  2. **Operations window, generalized.** Every single-VM action (power buttons, reinstall agent, log
+     off, …) already goes through the same `Start-AhmFix` → `$ui.FixRuns` path as a multi-host batch
+     fix (there is no separate "quick action" path), so the window already covered them; what it
+     didn't do was persist anything once a run finished (`Complete-AhmFixRun` removes the `FixRuns`
+     entry) or show what was queued *behind* whatever was running. `UI/Operations.ps1` rewritten:
+     - Live rows (still in `$ui.FixRuns`/`$ui.DeepRuns`) now say **Queued** vs **Running — N of M** by
+       checking whether `$ui.Current` (the one job `Invoke-AhmBackground`'s queue is actually running)
+       matches that run's own id — so a second fix started while the first is still going now visibly
+       waits, instead of just not updating the status bar.
+     - Finished operations come from the **local audit log** (`Audit/Audit.ps1`, already written once
+       per host per operation — nothing new to keep in sync) instead of disappearing: this is the
+       "keep history on local device" ask, essentially for free, since that trail already existed.
+       `Write-AhmAudit` gained a `-StartedAt` (defaults to now, for the one pool-wide, non-per-VM
+       caller) so history has both ends; `Invoke-AhmRemediation` now captures and passes its own.
+       Read back by the new `Get-AhmOperationsHistory` (exported, unit-tested) + `Get-AhmAuditActionName`
+       (friendly names for the non-remediation audit actions too: `DeepCheck`, `AgentUpdateWindow`).
+       Re-read from disk only every ~3 seconds while the window is open (every tick would mean parsing
+       however many months of JSONL files 2x/second), not live rows, which are cheap and still refresh
+       every 500ms.
+     - Table is now Started | Target | Operation | Status | Finished | Result — "Target" for a live
+       run reads the VM names straight off its current batch's items (or deep scan's own row list,
+       `VmNames` added to its tracking hashtable), truncated past 3 (`Get-AhmOperationsTargetText`).
+     - **Still genuinely sequential by design** (round 3's explicit choice, "non-blocking queue, same
+       engine", not true parallel runspaces) — this round makes that visible (queued items show as
+       queued) rather than changing it. Within *one* fix across several hosts, `Invoke-AhmRemediationBatch`
+       already runs them with real `ForEach-Object -Parallel` concurrency; it's only a *second*,
+       separate operation (fix, deep check, refresh) that waits its turn. If, now that it's visible,
+       this still isn't enough, that's a bigger architecture conversation (actual parallel runspaces),
+       not a bug fix — ask before building that.
+  3. **Grid right-click**, three items: "Copy cell" reads the clicked `DataGridCell`'s own rendered
+     text (a visual-tree walk to the first `TextBlock`, not the column's binding path, so it works the
+     same for the templated State column as a plain one) — `Get-AhmDataGridCellText`. "Copy machine
+     summary" copies name/issues/user/status/power/sessions/agent version as plain text
+     (`Get-AhmMachineSummaryText`, exported, unit-tested). "Refresh status" re-checks the selected
+     host: a full pool refresh (status/power/sessions come from pool-wide discovery calls, so there's
+     no cheaper single-host read) plus a fresh deep check of just that host if it already had one —
+     meant for right after an operation finishes. A `PreviewMouseRightButtonDown` handler on `HostGrid`
+     tracks which cell was actually under the cursor (`$ui.RightClickedCell`), since right-clicking
+     doesn't otherwise move the grid's current cell or selection.
+  4. **"Last checked"** added as the first `DetailFields` entry (detail pane, the right-hand side):
+     every row gets one from `New-AhmHostRows` (`$Now`, the refresh's own timestamp) regardless of
+     whether it has a deep check; `Add-AhmDeepResult` bumps it to the deep check's own `CheckedAt` if
+     that's more recent (a deep check reads the VM itself, so it's a fresher "last checked" than the
+     pool-wide refresh that ran before it).
+  Clipboard-touching functions (`Copy-AhmCellToClipboard`, `Copy-AhmMachineSummaryToClipboard`) use
+  `Set-Clipboard` wrapped in a silent `try/catch`, matching the existing pattern (device-code sign-in,
+  "Find user"'s own Copy button) — not asserted on in the smoke test either, same reason: clipboard
+  access is not reliable in a headless/CI run. Found and fixed, in passing: the smoke test did not set
+  `$env:AHM_AUDIT_PATH`, so it was reading (and, from the "parallel batch path" section, writing) the
+  real `%LOCALAPPDATA%` audit folder — harmless before this round (nothing read it back), but would
+  have made `Get-AhmOperationsHistory`'s smoke coverage see real/stale history instead of a clean
+  slate. Now isolated to a temp folder, cleaned up at the end, same as `AHM_SETTINGS_PATH` already was.
+
 - 2026-12-11 — Work laptop — **Persistent "Operations" window.** 241 tests + smoke test pass (238 →
   241: three new `Format-AhmDuration` unit tests).
   Third item from the same round of feedback as the two entries below it: "Operations have their

@@ -220,6 +220,39 @@ Describe 'Invoke-AhmRemediation' {
         ($result.StepsText + $result.Message) | Should -Not -Match 'SECRET-TOKEN'
     }
 
+    It 'restarts the VM after reinstalling the agent, so the new agent actually starts (a real run showed a reinstall reporting success without this, and the host just stayed on the old version)' {
+        Set-ArmMock
+        $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId ReinstallAgent -RegistrationToken 'tok' -HostPool $script:Pool -Settings $script:Settings
+        $result.Outcome | Should -Be 'Succeeded'
+        $global:AhmCalls | Where-Object { $_ -match '/restart\?' } | Should -Not -BeNullOrEmpty -Because 'Microsoft''s own reinstall steps restart the VM after installing the agent and boot loader'
+        $result.StepsText | Should -Match 'Restart the VM'
+    }
+
+    It 'fails the reinstall, rather than reporting success, if the VM does not come back up after the restart' {
+        Set-ArmMock
+        Mock -ModuleName AVDHostManager Invoke-AzRestMethod {
+            $target = if ($Path) { $Path } else { $Uri }
+            $global:AhmCalls.Add("$Method $target")
+            if ($Method -eq 'GET' -and $target -like '*expand=instanceView*' -and $target -notlike '*runCommands*') {
+                return New-Response -Body @{ location = 'eastus'; properties = @{ instanceView = @{ statuses = @(@{ code = 'ProvisioningState/succeeded' }, @{ code = 'PowerState/stopped' }) } } }
+            }
+            if ($Method -eq 'POST' -and $target -like '*/runCommand?*') { return New-Response -Body @{ value = @(@{ code = 'ComponentStatus/StdOut/succeeded'; message = $global:AhmScriptOutput }) } }
+            if ($Method -eq 'GET' -and $target -like '*runCommands*expand=instanceView*') { return New-Response -Body @{ properties = @{ instanceView = @{ executionState = 'Succeeded'; exitCode = 0; output = $global:AhmScriptOutput } } } }
+            New-Response -Code 200
+        }
+        $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId ReinstallAgent -RegistrationToken 'tok' -HostPool $script:Pool -Settings $script:Settings
+        $result.Outcome | Should -Be 'Failed'
+        $result.Message | Should -Match 'stopped'
+    }
+
+    It 'does not restart the VM in a dry run of the agent reinstall' {
+        Set-ArmMock
+        $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId ReinstallAgent -RegistrationToken 'tok' -HostPool $script:Pool -Settings $script:Settings -DryRun
+        $result.Outcome | Should -Be 'DryRun'
+        $global:AhmCalls | Where-Object { $_ -match '/restart\?' } | Should -BeNullOrEmpty
+        $result.StepsText | Should -Match 'Would: Restart the VM'
+    }
+
     It 'writes an audit entry without secrets' {
         $credential = [pscredential]::new('CORP\fixer', (ConvertTo-SecureString 'P@ss' -AsPlainText -Force))
         $null = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId EnableNewSessions -HostPool $script:Pool -Settings $script:Settings -Credential $credential
@@ -228,6 +261,14 @@ Describe 'Invoke-AhmRemediation' {
         $entry.operator | Should -Be 'operator@contoso.example'
         $entry.parameters.Credential | Should -Be 'credential for CORP\fixer'
         (Get-Content (Get-ChildItem $env:AHM_AUDIT_PATH -Filter *.jsonl).FullName -Raw) | Should -Not -Match 'P@ss'
+    }
+
+    It 'records when the remediation started, not just when the audit entry was written' {
+        $result = Invoke-AhmRemediation -Row (New-TestHost) -RemediationId EnableNewSessions -HostPool $script:Pool -Settings $script:Settings
+        $entry = Get-AhmAuditEntry -Last 1
+        [datetime]$entry.startedAt | Should -BeLessOrEqual ([datetime]$entry.time)
+        $result.StartedAt | Should -BeOfType [datetime]
+        $result.StartedAt | Should -BeLessOrEqual $result.Time
     }
 }
 

@@ -93,3 +93,36 @@ Describe 'Format-AhmDuration' {
         Format-AhmDuration -Duration ([timespan]::FromSeconds(89.9)) | Should -Be '1m 29s'
     }
 }
+
+Describe 'Get-AhmMachineSummaryText' {
+    It 'includes name, issues, user, status, power, sessions and agent version' {
+        $row = [pscustomobject]@{
+            VmName = 'vm-001'; HostName = 'vm-001.corp.example'; IssueSummary = 'Agent update available'
+            NoIssueText = ''; AssignedUser = 'alice@contoso.example'; Status = 'Available'
+            PowerStateLabel = 'running'; SessionSummary = '1 (Active)'; AgentVersion = '1.0.9.0'
+        }
+        $text = Get-AhmMachineSummaryText -Row $row
+        $text | Should -Match 'VM: vm-001 \(vm-001\.corp\.example\)'
+        $text | Should -Match 'Issues: Agent update available'
+        $text | Should -Match 'User: alice@contoso\.example'
+        $text | Should -Match 'Status: Available'
+        $text | Should -Match 'Power: running'
+        $text | Should -Match 'Sessions: 1 \(Active\)'
+        $text | Should -Match 'Agent: 1\.0\.9\.0'
+    }
+
+    It 'shows placeholders for an unassigned host with no issues' {
+        $row = [pscustomobject]@{
+            VmName = 'vm-002'; HostName = 'vm-002.corp.example'; IssueSummary = ''
+            NoIssueText = 'Ready: the quick check and the deep check found no issues.'; AssignedUser = $null
+            Status = 'Available'; PowerStateLabel = 'running'; SessionSummary = '0'; AgentVersion = '1.0.9.0'
+        }
+        $text = Get-AhmMachineSummaryText -Row $row
+        $text | Should -Match 'Issues: Ready:'
+        $text | Should -Match 'User: \(none\)'
+    }
+
+    It 'returns nothing without a row' {
+        Get-AhmMachineSummaryText -Row $null | Should -BeNullOrEmpty
+    }
+}

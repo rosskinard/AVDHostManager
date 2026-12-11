@@ -51,6 +51,10 @@
         'Get-AhmCredential'
         'Get-AhmPortalUrl'
         'Format-AhmDuration'
+        'Get-AhmMachineSummaryText'
+        'Get-AhmOperationsTargetText'
+        'Get-AhmAuditActionName'
+        'Get-AhmOperationsHistory'
     )
     CmdletsToExport      = @()
     VariablesToExport    = @()

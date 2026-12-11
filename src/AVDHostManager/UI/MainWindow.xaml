@@ -167,6 +167,14 @@
                 Background="White" BorderBrush="#DDE1E6" RowHeight="28"
                 CanUserAddRows="False" CanUserDeleteRows="False" EnableRowVirtualization="True"
                 ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True">
+        <DataGrid.ContextMenu>
+          <ContextMenu x:Name="HostGridContextMenu">
+            <MenuItem x:Name="CopyCellMenuItem" Header="Copy cell"/>
+            <MenuItem x:Name="CopySummaryMenuItem" Header="Copy machine summary"/>
+            <Separator/>
+            <MenuItem x:Name="RefreshStatusMenuItem" Header="Refresh status"/>
+          </ContextMenu>
+        </DataGrid.ContextMenu>
         <DataGrid.Resources>
           <!-- A selected row's own text colors (DataGridTextColumn.ElementStyle sets Foreground
                directly, so it is not overridden by selection) stay as set; only the row's own

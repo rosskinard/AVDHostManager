@@ -255,6 +255,11 @@ function New-AhmHostRows {
             HostPoolName    = $HostPool.Name
             AssignedUser    = $sh.AssignedUser
             Status          = $sh.Status
+            # When this row's status, power, sessions etc. were last read from Azure (a quick refresh
+            # of the whole pool; Add-AhmDeepResult bumps this again, to the deep check's own time, if
+            # that is more recent). Shown in the detail pane so "is this what the VM looks like right
+            # now, or from five minutes ago" has an answer other than "trust me".
+            LastCheckedAt   = $Now
             PowerState      = $power
             PowerStateLabel = $powerLabel
             IsHibernated    = $isHibernated
@@ -304,6 +309,7 @@ function New-AhmHostRows {
             ConnectionFields    = @()
             ConnectionCheckText = 'Not read.'
             DetailFields    = @(
+                [pscustomobject]@{ Label = 'Last checked'; Value = $Now.ToLocalTime().ToString('g') }
                 [pscustomobject]@{ Label = 'Assigned user'; Value = if ($sh.AssignedUser) { $sh.AssignedUser } else { '(none)' } }
                 [pscustomobject]@{ Label = 'AVD status'; Value = $sh.Status }
                 [pscustomobject]@{ Label = 'Status since'; Value = if ($sh.StatusTimestamp) { $sh.StatusTimestamp.ToLocalTime().ToString('g') } else { '' } }

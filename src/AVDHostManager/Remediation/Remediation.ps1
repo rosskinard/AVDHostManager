@@ -103,6 +103,10 @@ function Invoke-AhmRemediation {
         [string] $RegistrationToken,
         [hashtable] $Settings = (Get-AhmSettings)
     )
+    # For the Operations window's "Started"/"Finished" columns (DESIGN note in Operations.ps1): the
+    # audit entry below is written once the remediation already ended, so without this it would have
+    # no way to say when it actually began.
+    $startedAt = [datetime]::UtcNow
     $definition = Get-AhmRemediationDefinition $RemediationId
     $context = @{
         Row               = $Row
@@ -204,6 +208,7 @@ function Invoke-AhmRemediation {
     }
     $result = [pscustomobject]@{
         Time          = [datetime]::UtcNow
+        StartedAt     = $startedAt
         VmName        = $Row.VmName
         HostName      = $Row.HostName
         Action        = $definition.Name
@@ -217,7 +222,7 @@ function Invoke-AhmRemediation {
     }
     try {
         Write-AhmAudit -Action $RemediationId -Target $Row.HostName -HostPool $HostPool.Id -Outcome $outcome -Message $message -DryRun $context.DryRun `
-            -Steps $result.Steps -Output ([string]$context.Output) `
+            -Steps $result.Steps -Output ([string]$context.Output) -StartedAt $startedAt `
             -Parameters @{ FindingId = $FindingId; Force = [bool]$Force; SessionIds = ($SessionIds -join ','); AssignUser = $AssignUser; Credential = $Credential }
     }
     catch { Write-Warning "The audit entry was not written: $($_.Exception.Message)" }
@@ -264,6 +269,18 @@ function Invoke-AhmAgentInstall {
             -ProtectedParameters @{ RegistrationToken = $token }
     }
     Assert-AhmScriptResult $Context $script:AhmLastScriptResult
+    # Microsoft's own reinstall steps restart the VM after installing the agent and boot loader, before
+    # the host registers again (learn.microsoft.com/azure/virtual-desktop/troubleshoot-agent, "Step 4:
+    # Reinstall the agent and boot loader"): the freshly-installed agent is not reliably running until
+    # the VM comes back up, so without this the host can sit on the old version, Unavailable, no matter
+    # how long you wait. The restart can't happen from inside the Run Command script itself (that would
+    # cut the command off before it could report back), so it happens here instead, after the install
+    # reported success.
+    Add-AhmStep $Context 'Restart the VM so the new agent actually starts' { Invoke-AhmVmAction -VmResourceId $Context.VmResourceId -Action restart }
+    Assert-AhmVmPowerState $Context -Expect 'running' -Verb 'restarted'
+    if (-not $Context.DryRun) {
+        $Context.Message = "$($Context.Message) The VM restarted; the host usually shows Available again within a few minutes."
+    }
 }
 
 $script:AhmRemediationHandlers = @{

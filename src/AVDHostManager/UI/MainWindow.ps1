@@ -7,7 +7,7 @@ $script:AhmControlNames = @(
     'TotalText', 'CriticalText', 'WarningText', 'OkText', 'SnapshotText',
     'HostGrid', 'DetailEmptyText', 'DetailContent', 'BusyBar', 'StatusText', 'ElapsedText',
     'FilterPopup', 'FilterTitleText', 'FilterClearButton', 'FilterApplyButton', 'FilterSelectAllCheck', 'FilterValueList',
-    'OpenInPortalButton'
+    'OpenInPortalButton', 'CopyCellMenuItem', 'CopySummaryMenuItem', 'RefreshStatusMenuItem'
 )
 
 function Initialize-AhmWpf {
@@ -60,6 +60,9 @@ function New-AhmMainWindow {
         # this only lets the operator queue the next one instead of being blocked from starting it.
         FixRuns  = [System.Collections.Generic.Dictionary[string, hashtable]]::new()
         DeepRuns = [System.Collections.Generic.Dictionary[string, hashtable]]::new()
+        # The DataGridCell under the cursor when the grid's context menu was opened; right-clicking
+        # does not move the grid's own current cell, so "Copy cell" has nothing else to go on.
+        RightClickedCell = $null
     }
     foreach ($name in $script:AhmControlNames) {
         $control = $window.FindName($name)
@@ -105,6 +108,19 @@ function New-AhmMainWindow {
     $ui.AuditButton.Add_Click({ Open-AhmAuditFolder })
     $ui.OperationsButton.Add_Click({ Show-AhmOperationsWindow })
     $ui.OpenInPortalButton.Add_Click({ Open-AhmVmInPortal -Row $script:Ui.HostGrid.SelectedItem })
+    # Right-click doesn't move the grid's own selection or current cell on its own; without this, the
+    # context menu's "Copy cell" would act on whatever was already selected (or nothing), not the cell
+    # actually under the cursor.
+    $ui.HostGrid.AddHandler([System.Windows.Controls.DataGrid]::PreviewMouseRightButtonDownEvent, [System.Windows.Input.MouseButtonEventHandler] {
+            param($sender, $e)
+            $element = $e.OriginalSource -as [System.Windows.DependencyObject]
+            while ($element -and -not ($element -is [System.Windows.Controls.DataGridCell])) { $element = [System.Windows.Media.VisualTreeHelper]::GetParent($element) }
+            $script:Ui.RightClickedCell = $element
+            if ($element -and $element.DataContext) { $sender.SelectedItem = $element.DataContext }
+        })
+    $ui.CopyCellMenuItem.Add_Click({ Copy-AhmCellToClipboard })
+    $ui.CopySummaryMenuItem.Add_Click({ Copy-AhmMachineSummaryToClipboard -Row $script:Ui.HostGrid.SelectedItem })
+    $ui.RefreshStatusMenuItem.Add_Click({ Start-AhmRefreshSelectedRow })
     $ui.FindUserButton.Add_Click({ Show-AhmUserLookupWindow })
     $ui.ExportButton.Add_Click({ Save-AhmReportInteractive })
     $ui.AgentUpdateButton.Add_Click({ Show-AhmAgentUpdateWindow })
@@ -782,6 +798,81 @@ function Open-AhmVmInPortal {
     catch { Show-AhmError "The Azure portal could not be opened: $($_.Exception.Message)" }
 }
 
+# --- Grid right-click: copy cell, copy a machine summary, refresh one host -------------------------
+
+function Get-AhmDataGridCellText {
+    <#
+    .SYNOPSIS
+    The text actually shown in a DataGridCell, read from its own visual tree. Works the same for a
+    plain DataGridTextColumn and a templated one (e.g. the State column), unlike reading the column's
+    Binding, which a templated cell doesn't have in the simple "one property" shape that would need.
+    #>
+    param([System.Windows.Controls.DataGridCell] $Cell)
+    if (-not $Cell) { return '' }
+    $queue = [System.Collections.Generic.Queue[System.Windows.DependencyObject]]::new()
+    $queue.Enqueue($Cell)
+    while ($queue.Count) {
+        $current = $queue.Dequeue()
+        if ($current -is [System.Windows.Controls.TextBlock]) { return $current.Text }
+        $count = [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($current)
+        for ($i = 0; $i -lt $count; $i++) { $queue.Enqueue([System.Windows.Media.VisualTreeHelper]::GetChild($current, $i)) }
+    }
+    ''
+}
+
+function Copy-AhmCellToClipboard {
+    <#
+    .SYNOPSIS
+    Copies the text of the grid cell that was right-clicked (tracked by the DataGrid's own
+    PreviewMouseRightButtonDown handler in New-AhmMainWindow, since right-clicking does not otherwise
+    move DataGrid's current cell) to the clipboard.
+    #>
+    $text = Get-AhmDataGridCellText -Cell $script:Ui.RightClickedCell
+    if ($text) { try { Set-Clipboard -Value $text } catch { } }
+}
+
+function Get-AhmMachineSummaryText {
+    <#
+    .SYNOPSIS
+    A short plain-text summary of one row, for pasting into a chat or ticket: name, issues, user,
+    status, power, sessions and agent version.
+    #>
+    param($Row)
+    if (-not $Row) { return '' }
+    $issues = if ($Row.IssueSummary) { $Row.IssueSummary } elseif ($Row.NoIssueText) { $Row.NoIssueText } else { '(none)' }
+    $user = if ($Row.AssignedUser) { $Row.AssignedUser } else { '(none)' }
+    @(
+        "VM: $($Row.VmName) ($($Row.HostName))"
+        "Issues: $issues"
+        "User: $user"
+        "Status: $($Row.Status)"
+        "Power: $($Row.PowerStateLabel)"
+        "Sessions: $($Row.SessionSummary)"
+        "Agent: $($Row.AgentVersion)"
+    ) -join [Environment]::NewLine
+}
+
+function Copy-AhmMachineSummaryToClipboard {
+    param($Row)
+    $text = Get-AhmMachineSummaryText -Row $Row
+    if ($text) { try { Set-Clipboard -Value $text } catch { } }
+}
+
+function Start-AhmRefreshSelectedRow {
+    <#
+    .SYNOPSIS
+    Re-checks the selected host: status, power and sessions come from a pool-wide discovery call, so
+    there is no cheaper way to re-read just one host from Azure than a full refresh — plus a fresh
+    deep check of just this host if it already had one. Useful right after an operation finishes,
+    instead of waiting for the next auto-refresh or guessing whether it is done yet.
+    #>
+    $ui = $script:Ui
+    $row = $ui.HostGrid.SelectedItem
+    if (-not $row) { return }
+    Start-AhmRefresh
+    if ($row.Deep) { Start-AhmDeepScan -Rows @($row) -Quiet }
+}
+
 function Start-AhmFixSelected {
     $ui = $script:Ui
     $rows = @($ui.HostGrid.SelectedItems)
@@ -942,20 +1033,28 @@ function Complete-AhmFixRun {
         # Check the fixed hosts again from the inside so their deep findings are not left stale.
         $fixed = @($run.Results | Where-Object Outcome -eq 'Succeeded' | ForEach-Object HostName | Sort-Object -Unique)
         $again = @($ui.Rows | Where-Object { $_.HostName -in $fixed -and $_.Deep })
-        if ($again) { Start-AhmDelayedDeepScan -Rows $again }
+        if ($again) {
+            # A reboot (agent reinstall/upgrade, remove-and-re-register, or a plain VM restart) needs
+            # several minutes before the agent is back up and Azure's own status catches up with it,
+            # not the 30 seconds that's plenty for an in-place change like turning off drain mode.
+            $rebooted = @($run.Results | Where-Object { $_.Outcome -eq 'Succeeded' -and $_.RemediationId -in $script:AhmVmRebootRemediationIds })
+            $delaySeconds = if ($rebooted) { 180 } else { 30 }
+            Start-AhmDelayedDeepScan -Rows $again -DelaySeconds $delaySeconds
+        }
     }
 }
 
 function Start-AhmDelayedDeepScan {
     <#
     .SYNOPSIS
-    Re-checks hosts 30 seconds after a real fix, not immediately: a VM that was just restarted or had
-    its agent reinstalled needs a little time before Run Command and the AVD agent can answer, so an
-    immediate re-check would likely just report "not ready" rather than the real result.
+    Re-checks hosts a little after a real fix, not immediately: a VM that was just restarted or had
+    its agent reinstalled needs time before Run Command and the AVD agent can answer, so an immediate
+    re-check would likely just report "not ready" rather than the real result. -DelaySeconds defaults
+    to 30 for an in-place change; Complete-AhmFixRun passes a longer one when the fix rebooted the VM.
     #>
-    param([Parameter(Mandatory)] [object[]] $Rows)
+    param([Parameter(Mandatory)] [object[]] $Rows, [int] $DelaySeconds = 30)
     $timer = [System.Windows.Threading.DispatcherTimer]::new()
-    $timer.Interval = [timespan]::FromSeconds(30)
+    $timer.Interval = [timespan]::FromSeconds($DelaySeconds)
     $timer.Tag = $Rows   # not a captured local variable: the Tag survives independently of PowerShell scope
     $timer.Add_Tick({
             $this.Stop()
@@ -1013,7 +1112,12 @@ function Start-AhmDeepScan {
     # fix) run without waiting for an earlier one to finish — see Start-AhmFix for the same change.
     $runId = [guid]::NewGuid().ToString()
     $progress = [hashtable]::Synchronized(@{ Total = $Rows.Count; Done = 0; Results = [System.Collections.Concurrent.ConcurrentQueue[object]]::new() })
-    $ui.DeepRuns[$runId] = @{ Progress = $progress; Quiet = [bool]$Quiet; LastApply = [datetime]::MinValue; StartedAt = [datetime]::UtcNow }
+    # VmNames: for the Operations window's "Target" column, same reason Start-AhmFix doesn't need to
+    # (it reads its own current batch's items directly) — a deep scan has no "batches" to read back.
+    $ui.DeepRuns[$runId] = @{
+        Progress = $progress; Quiet = [bool]$Quiet; LastApply = [datetime]::MinValue; StartedAt = [datetime]::UtcNow
+        VmNames  = @($Rows | ForEach-Object VmName)
+    }
     # -Tag $runId, not .GetNewClosure() — see the matching comment in Start-AhmNextFixBatch.
     Invoke-AhmBackground -Kind 'DeepScan' -Tag $runId -Status "Deep check of $($Rows.Count) host(s): starting…" -Parameters @{
         Rows          = $Rows

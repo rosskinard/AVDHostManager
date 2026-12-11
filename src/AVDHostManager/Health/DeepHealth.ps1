@@ -506,6 +506,13 @@ function Add-AhmDeepResult {
 
         $age = $Now - $deep.CheckedAt
         $row.DeepCheckedAt = $deep.CheckedAt
+        # A deep check reads the VM itself, so it is a fresher "last checked" than whatever quick
+        # refresh set LastCheckedAt to, if it happened more recently than that.
+        if (-not $row.LastCheckedAt -or $deep.CheckedAt -gt $row.LastCheckedAt) {
+            $row.LastCheckedAt = $deep.CheckedAt
+            $field = @($row.DetailFields | Where-Object Label -eq 'Last checked')[0]
+            if ($field) { $field.Value = $deep.CheckedAt.ToLocalTime().ToString('g') }
+        }
         $row.DeepAge = Format-AhmAge $age
         $row.DeepFresh = $deep.Outcome -eq 'Checked' -and $age.TotalHours -lt $staleHours
         $row.DiskText = if ($deep.Data.disk.sizeGB) { "$([math]::Round([double]$deep.Data.disk.freeGB)) GB ($([math]::Round(100 * $deep.Data.disk.freeGB / $deep.Data.disk.sizeGB))%)" } else { '' }

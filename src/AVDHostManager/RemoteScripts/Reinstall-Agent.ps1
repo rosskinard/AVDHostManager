@@ -67,19 +67,21 @@ try {
     Install-Msi -Path $bootMsi -Arguments '' -Log (Join-Path $work 'bootloader.log')
     Add-Step 'Installed the boot loader.'
 
-    $deadline = (Get-Date).AddMinutes(5)
-    $registered = $false
-    do {
-        Start-Sleep -Seconds 10
-        $loader = Get-Service -Name 'RDAgentBootLoader' -ErrorAction SilentlyContinue
-        if ($loader -and $loader.Status -ne 'Running') { Start-Service -Name 'RDAgentBootLoader' -ErrorAction SilentlyContinue }
-        $flag = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\RDInfraAgent' -Name 'IsRegistered' -ErrorAction SilentlyContinue
-        $registered = $flag -and $flag.IsRegistered -eq 1
-    } while (-not $registered -and (Get-Date) -lt $deadline)
+    $loader = Get-Service -Name 'RDAgentBootLoader' -ErrorAction SilentlyContinue
+    if (-not $loader) { throw 'The boot loader service was not found after installing it.' }
 
-    $result.ok = $registered
-    if ($registered) { $result.message = "The agent $version is installed and registered with the host pool." }
-    else { $result.message = "The agent $version is installed but did not report as registered within 5 minutes. Check the host's status in the pool." }
+    # Microsoft's own fix for a stuck/invalid registration is to clear IsRegistered and restart the
+    # service (see "INVALID_REGISTRATION_TOKEN" at learn.microsoft.com/azure/virtual-desktop/
+    # troubleshoot-agent) - uninstalling the old agent does not reliably clear this key on its own, so
+    # without resetting it here a stale IsRegistered=1 left over from the previous install could make
+    # the agent look registered before the freshly-installed one actually has. The restart that brings
+    # the new agent online for real happens one level up, after this Run Command returns: Azure's own
+    # reinstall steps restart the VM after installing the agent and boot loader, and a restart from
+    # inside this script would cut the Run Command off before it could report back.
+    Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\RDInfraAgent' -Name 'IsRegistered' -Value 0 -Force -ErrorAction SilentlyContinue
+
+    $result.ok = $true
+    $result.message = "The agent $version and boot loader are installed. The VM restarts next; the host usually registers again within a few minutes of coming back up."
 }
 catch {
     $result.message = "The agent reinstall failed: $($_.Exception.Message)"

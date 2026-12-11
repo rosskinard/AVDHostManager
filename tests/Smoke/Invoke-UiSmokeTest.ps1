@@ -10,6 +10,11 @@ param([string] $ScreenshotPath)
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '../../src/AVDHostManager/AVDHostManager.psd1') -Force
 $env:AHM_SETTINGS_PATH = Join-Path ([IO.Path]::GetTempPath()) "ahm-smoke-$([guid]::NewGuid()).json"
+# Without this, Write-AhmAudit (the "parallel batch path" section below writes for real, offline)
+# would land in the real, persistent $env:LOCALAPPDATA audit folder — and the Operations window
+# reading that folder back (Get-AhmOperationsHistory) would then see whatever real history already
+# happens to be on this machine, not just what this run itself wrote.
+$env:AHM_AUDIT_PATH = Join-Path ([IO.Path]::GetTempPath()) "ahm-smoke-audit-$([guid]::NewGuid())"
 
 $failures = [System.Collections.Generic.List[string]]::new()
 function Assert([bool] $Condition, [string] $Message) { if (-not $Condition) { $failures.Add($Message) } }
@@ -112,16 +117,29 @@ Assert (@($ui.View | ForEach-Object { $_ }).Count -eq $rows.Count) 'Dropping sta
 Assert ($ui.View.SortDescriptions.Count -eq 0) 'Clicking a column''s filter button should not itself sort the grid.'
 Assert ($statusColumn.CanUserSort) 'AVD status should still allow header-click sorting alongside its filter button.'
 
-# Operations window: lists every fix/deep check currently queued or running, live, not just whichever
-# one the status bar happens to be showing. Fake entries, since the real jobs from the tests above
-# have already finished and been removed by the time we get here.
+# Operations window: lists every operation queued, running or finished, live, not just whichever one
+# the status bar happens to be showing. Fake live entries, since the real jobs from the tests above
+# have already finished and been removed by the time we get here (finished ones instead come from the
+# audit log, covered separately by Get-AhmOperationsHistory's own unit tests in Operations.Tests.ps1 -
+# this window's AHM_AUDIT_PATH, set at the top of this file, is empty at this point, so history adds
+# nothing yet and the count below is exactly the two fake live entries).
 & $module {
     $script:Ui.FixRuns['smoke-test-fix'] = @{
-        Batches = @(); Index = 0; Results = [System.Collections.Generic.List[object]]::new(); Options = @{ DryRun = $true }
+        Batches  = @([pscustomobject]@{
+                RemediationId = 'EnableNewSessions'; Name = 'Turn off drain mode'; Wave = 1; WaveCount = 1
+                Items         = @([pscustomobject]@{ Row = [pscustomobject]@{ VmName = 'vm-smoke-1' }; FindingId = 'DrainMode'; SessionIds = @() })
+            })
+        Index    = 0; Results = [System.Collections.Generic.List[object]]::new(); Options = @{ DryRun = $true }
         HostPool = [pscustomobject]@{ Name = 'hp-test' }; Stopped = $null; StartedAt = [datetime]::UtcNow; TotalHosts = 5
         Progress = @{ Done = 2; Total = 5 }
     }
-    $script:Ui.DeepRuns['smoke-test-deep'] = @{ Progress = @{ Done = 1; Total = 3 }; Quiet = $false; LastApply = [datetime]::MinValue; StartedAt = [datetime]::UtcNow }
+    $script:Ui.DeepRuns['smoke-test-deep'] = @{
+        Progress = @{ Done = 1; Total = 3 }; Quiet = $false; LastApply = [datetime]::MinValue; StartedAt = [datetime]::UtcNow
+        VmNames  = @('vm-smoke-2', 'vm-smoke-3', 'vm-smoke-4')
+    }
+    # One "active" (what Invoke-AhmBackground's queue would actually be running) and one left
+    # "queued", so both of Get-AhmLiveOperationStatus's branches get exercised.
+    $script:Ui.Current = @{ Kind = 'Fix'; Tag = 'smoke-test-fix' }
 }
 & $module { Show-AhmOperationsWindow }
 $opsWindow = $ui.Operations.Window
@@ -131,14 +149,14 @@ $opsWindow.UpdateLayout()
 & $module { Update-AhmOperationsWindow }
 $opsItems = @($ui.Operations.Grid.ItemsSource)
 Assert ($opsItems.Count -eq 2) "Expected 2 operations listed (one fix, one deep check), found $($opsItems.Count)."
-$fixItem = $opsItems | Where-Object Kind -eq 'Fix'
-Assert ($null -ne $fixItem -and $fixItem.ProgressText -match '2 of 5') "Fix operation progress text was '$($fixItem.ProgressText)'."
-$deepItem = $opsItems | Where-Object Kind -eq 'Deep check'
-Assert ($null -ne $deepItem -and $deepItem.ProgressText -match '1 of 3') "Deep check operation progress text was '$($deepItem.ProgressText)'."
+$fixItem = $opsItems | Where-Object { $_.Target -eq 'vm-smoke-1' }
+Assert ($null -ne $fixItem -and $fixItem.Status -match 'Running.*2 of 5' -and $fixItem.Operation -eq 'Dry run: Turn off drain mode') "Fix operation was Status='$($fixItem.Status)' Operation='$($fixItem.Operation)'."
+$deepItem = $opsItems | Where-Object { $_.Operation -eq 'Deep check' }
+Assert ($null -ne $deepItem -and $deepItem.Status -eq 'Queued' -and $deepItem.Target -match 'vm-smoke-2') "Deep check operation was Status='$($deepItem.Status)' Target='$($deepItem.Target)'."
 $opsWindow.FindName('CloseButton').RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
 Assert (-not $opsWindow.IsVisible) 'Close button on the Operations window did not close it.'
 Assert ($null -eq $ui.Operations) 'Closing the Operations window should clear its tracked state.'
-& $module { $script:Ui.FixRuns.Remove('smoke-test-fix'); $script:Ui.DeepRuns.Remove('smoke-test-deep') }
+& $module { $script:Ui.FixRuns.Remove('smoke-test-fix'); $script:Ui.DeepRuns.Remove('smoke-test-deep'); $script:Ui.Current = $null }
 
 # Fix buttons are enabled from the row's access data, and greyed out where permission is missing.
 $provisioning = $rows | Where-Object { $_.Findings.Id -contains 'VmProvisioningFailed' } | Select-Object -First 1
@@ -215,6 +233,40 @@ Assert ($ui.HostGrid.Items.Count -eq $rows.Count) 'Rows were lost while applying
 $ui.HostGrid.SelectedItem = $diskRow
 $window.UpdateLayout()
 Assert (@($ui.DetailContent.DataContext.DeepFields).Count -gt 5) 'Detail pane should list the deep check fields.'
+
+# "Last checked": every row gets one from New-AhmHostRows regardless of whether it has a deep check,
+# and a deep check (reading the VM itself) bumps it to the deep check's own, more current, time.
+$lastCheckedField = @($diskRow.DetailFields | Where-Object Label -eq 'Last checked')[0]
+Assert ($null -ne $lastCheckedField -and $lastCheckedField.Value) 'Expected a non-empty "Last checked" detail field.'
+$deepChecked = $unchecked[0]
+Assert ($null -ne $deepChecked.DeepCheckedAt) 'Expected the just-deep-scanned demo host to have a DeepCheckedAt.'
+$deepCheckedField = @($deepChecked.DetailFields | Where-Object Label -eq 'Last checked')[0]
+Assert ($deepCheckedField.Value -eq $deepChecked.DeepCheckedAt.ToLocalTime().ToString('g')) "Expected 'Last checked' to reflect the deep check's own time ($($deepChecked.DeepCheckedAt.ToLocalTime().ToString('g'))), saw '$($deepCheckedField.Value)'."
+
+# Grid right-click: "Copy cell" reads the clicked cell's own rendered text (not the column's binding
+# path, which a templated column like State doesn't have in the simple shape that would need), so it
+# works the same for any column. Find a realized cell for the selected row and confirm the text comes
+# back correctly, without touching the real clipboard (unreliable in a headless/CI run, same reason
+# no other copy-to-clipboard feature in this suite asserts on clipboard content).
+function Find-SmokeCells {
+    param($Node)
+    if (-not $Node) { return @() }
+    $cells = [System.Collections.Generic.List[object]]::new()
+    $count = [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($Node)
+    for ($i = 0; $i -lt $count; $i++) {
+        $child = [System.Windows.Media.VisualTreeHelper]::GetChild($Node, $i)
+        if ($child -is [System.Windows.Controls.DataGridCell]) { $cells.Add($child) }
+        $cells.AddRange(@(Find-SmokeCells $child))
+    }
+    $cells
+}
+$diskRowCells = @(Find-SmokeCells $ui.HostGrid | Where-Object DataContext -eq $diskRow)
+Assert ($diskRowCells.Count -gt 0) 'Expected at least one realized grid cell for the selected row.'
+$cellTexts = @($diskRowCells | ForEach-Object { & $module { param($Cell) Get-AhmDataGridCellText -Cell $Cell } $_ })
+Assert ($cellTexts -contains $diskRow.VmName) "Expected one of the selected row's cells to show its VM name; saw: $($cellTexts -join ' | ')."
+& $module { param($Cell) $script:Ui.RightClickedCell = $Cell; Copy-AhmCellToClipboard } $diskRowCells[0]
+& $module { param($Row) Copy-AhmMachineSummaryToClipboard -Row $Row } $diskRow
+Assert ($ui.CopyCellMenuItem.Header -eq 'Copy cell' -and $ui.CopySummaryMenuItem.Header -eq 'Copy machine summary' -and $ui.RefreshStatusMenuItem.Header -eq 'Refresh status') 'Grid context menu items should be wired with their expected labels.'
 
 # The detail pane's Power buttons (Start/Stop/Restart VM) are rendered through a binding path
 # ({Binding PowerActions}) that a typo would not throw on, so walk the real visual tree rather than
@@ -358,11 +410,20 @@ if ($ScreenshotPath) {
 $delayed = @($ui.DelayedDeepTimers)
 Assert ($delayed.Count -eq 1 -and $delayed[0].IsEnabled) 'The delayed re-check timer was not tracked or not started.'
 
+# Right-click "Refresh status": re-checks the selected host (last, since in demo mode it replaces
+# every row with brand-new objects, which would make $diskRow stale for anything checked afterward).
+$ui.HostGrid.SelectedItem = $diskRow
+& $module { Start-AhmRefreshSelectedRow }
+# A full pool refresh, then (since $diskRow already had a deep check) a fresh deep check of just this
+# host, whose own finishing status overwrites the refresh's — either is fine, as long as one ran.
+Assert ($ui.StatusText.Text -match 'Checked \d+ session hosts|Demo deep check of \d+ host') "Refresh status should have re-checked the pool; status text is '$($ui.StatusText.Text)'."
+
 $window.Close()
 Assert ($ui.Closed) 'Closing the main window did not mark it closed.'
 Assert (-not $delayed[0].IsEnabled) 'The delayed re-check timer still runs after the main window closed.'
 Assert ($ui.DelayedDeepTimers.Count -eq 0) 'Delayed re-check timers were not cleared when the window closed.'
 Remove-Item $env:AHM_SETTINGS_PATH -ErrorAction SilentlyContinue
+Remove-Item $env:AHM_AUDIT_PATH -Recurse -ErrorAction SilentlyContinue
 
 if ($failures.Count) {
     $failures | ForEach-Object { Write-Host "FAIL: $_" -ForegroundColor Red }

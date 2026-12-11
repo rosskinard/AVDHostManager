@@ -13,6 +13,11 @@ $script:AhmManagedRunCommandActions = @(
 )
 $script:AhmPowerRestoreActions = @('Microsoft.Compute/virtualMachines/start/action', 'Microsoft.Compute/virtualMachines/deallocate/action')
 
+# Remediations that reboot the VM, so the UI (MainWindow.ps1's Complete-AhmFixRun) can wait longer than
+# the usual 30 seconds before re-checking: a reboot needs a few minutes before the OS, the agent and
+# then Azure's own status all catch up, not the few seconds an in-place control-plane change needs.
+$script:AhmVmRebootRemediationIds = @('RestartVm', 'ReinstallAgent', 'UpgradeAgent', 'ReRegisterHost')
+
 $script:AhmRemediationCatalogue = [ordered]@{
     RestartAgentServices   = @{
         # Disruptive until a run on the test pool shows a connected session survives the restart: with
@@ -28,25 +33,25 @@ $script:AhmRemediationCatalogue = [ordered]@{
     }
     ReinstallAgent         = @{
         Name = 'Reinstall agent'; Kind = 'RunCommand'; Disruptive = $true; NeedsToken = $true; Waves = $true
-        Description = 'Removes the AVD agent, boot loader and SxS stack, then installs the current agent from Microsoft with a registration token. The session host and its user assignment stay.'
+        Description = 'Removes the AVD agent, boot loader and SxS stack, then installs the current agent from Microsoft with a registration token and restarts the VM, same as Microsoft''s own reinstall steps. The session host and its user assignment stay. The VM restart disconnects a connected user.'
         PoolActions = @('Microsoft.DesktopVirtualization/hostpools/retrieveRegistrationToken/action', 'Microsoft.DesktopVirtualization/hostpools/write')
-        VmActions = $script:AhmRunCommandActions + $script:AhmManagedRunCommandActions
+        VmActions = $script:AhmRunCommandActions + $script:AhmManagedRunCommandActions + @('Microsoft.Compute/virtualMachines/restart/action')
     }
     # Same mechanics as ReinstallAgent (it always installs Microsoft's current download, Agent/BootLoader
     # links in Settings.AgentDownload): a separate id so the button reads "Upgrade agent" when the reason
     # is a known newer Microsoft release (AgentUpdateAvailable), not "something about this host is broken".
     UpgradeAgent           = @{
         Name = 'Upgrade agent'; Kind = 'RunCommand'; Disruptive = $true; NeedsToken = $true; Waves = $true
-        Description = 'Removes the current agent, boot loader and SxS stack, then installs Microsoft''s current release with a registration token. The session host and its user assignment stay.'
+        Description = 'Removes the current agent, boot loader and SxS stack, then installs Microsoft''s current release with a registration token and restarts the VM, same as Microsoft''s own reinstall steps. The session host and its user assignment stay. The VM restart disconnects a connected user.'
         PoolActions = @('Microsoft.DesktopVirtualization/hostpools/retrieveRegistrationToken/action', 'Microsoft.DesktopVirtualization/hostpools/write')
-        VmActions = $script:AhmRunCommandActions + $script:AhmManagedRunCommandActions
+        VmActions = $script:AhmRunCommandActions + $script:AhmManagedRunCommandActions + @('Microsoft.Compute/virtualMachines/restart/action')
     }
     ReRegisterHost         = @{
         Name = 'Remove and re-register'; Kind = 'RunCommand'; Disruptive = $true; NeedsToken = $true; Waves = $true
-        Description = 'Removes the session host from the pool, reinstalls the agent so it registers again, then assigns the same user again. Use when an in-place reinstall did not help.'
+        Description = 'Removes the session host from the pool, reinstalls the agent and restarts the VM so it registers again, then assigns the same user again. Use when an in-place reinstall did not help.'
         PoolActions = @('Microsoft.DesktopVirtualization/hostpools/retrieveRegistrationToken/action', 'Microsoft.DesktopVirtualization/hostpools/write',
             'Microsoft.DesktopVirtualization/hostpools/sessionhosts/delete', 'Microsoft.DesktopVirtualization/hostpools/sessionhosts/write')
-        VmActions = $script:AhmRunCommandActions + $script:AhmManagedRunCommandActions
+        VmActions = $script:AhmRunCommandActions + $script:AhmManagedRunCommandActions + @('Microsoft.Compute/virtualMachines/restart/action')
     }
     ReinstallSxS           = @{
         Name = 'Reinstall SxS stack'; Kind = 'RunCommand'; Disruptive = $true

@@ -42,10 +42,15 @@ function Write-AhmAudit {
         [hashtable] $Parameters = @{},
         [string[]] $Steps = @(),
         [string] $Output,
-        [bool] $DryRun
+        [bool] $DryRun,
+        # When the action actually started, for the Operations window's "Started"/"Finished" columns.
+        # Defaults to now (same as "time") for callers that don't track their own start, e.g. a
+        # host-pool-wide setting change rather than a per-VM remediation.
+        [datetime] $StartedAt = [datetime]::UtcNow
     )
     $entry = [ordered]@{
         time       = [datetime]::UtcNow.ToString('o')
+        startedAt  = $StartedAt.ToString('o')
         operator   = Get-AhmOperatorName
         machine    = [Environment]::MachineName
         action     = $Action
