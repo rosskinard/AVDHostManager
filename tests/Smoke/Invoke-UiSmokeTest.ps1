@@ -112,6 +112,34 @@ Assert (@($ui.View | ForEach-Object { $_ }).Count -eq $rows.Count) 'Dropping sta
 Assert ($ui.View.SortDescriptions.Count -eq 0) 'Clicking a column''s filter button should not itself sort the grid.'
 Assert ($statusColumn.CanUserSort) 'AVD status should still allow header-click sorting alongside its filter button.'
 
+# Operations window: lists every fix/deep check currently queued or running, live, not just whichever
+# one the status bar happens to be showing. Fake entries, since the real jobs from the tests above
+# have already finished and been removed by the time we get here.
+& $module {
+    $script:Ui.FixRuns['smoke-test-fix'] = @{
+        Batches = @(); Index = 0; Results = [System.Collections.Generic.List[object]]::new(); Options = @{ DryRun = $true }
+        HostPool = [pscustomobject]@{ Name = 'hp-test' }; Stopped = $null; StartedAt = [datetime]::UtcNow; TotalHosts = 5
+        Progress = @{ Done = 2; Total = 5 }
+    }
+    $script:Ui.DeepRuns['smoke-test-deep'] = @{ Progress = @{ Done = 1; Total = 3 }; Quiet = $false; LastApply = [datetime]::MinValue; StartedAt = [datetime]::UtcNow }
+}
+& $module { Show-AhmOperationsWindow }
+$opsWindow = $ui.Operations.Window
+Assert ($null -ne $opsWindow -and $opsWindow.IsVisible) 'Operations window did not open.'
+$opsWindow.WindowStartupLocation = 'Manual'; $opsWindow.Left = -20000; $opsWindow.Top = -20000
+$opsWindow.UpdateLayout()
+& $module { Update-AhmOperationsWindow }
+$opsItems = @($ui.Operations.Grid.ItemsSource)
+Assert ($opsItems.Count -eq 2) "Expected 2 operations listed (one fix, one deep check), found $($opsItems.Count)."
+$fixItem = $opsItems | Where-Object Kind -eq 'Fix'
+Assert ($null -ne $fixItem -and $fixItem.ProgressText -match '2 of 5') "Fix operation progress text was '$($fixItem.ProgressText)'."
+$deepItem = $opsItems | Where-Object Kind -eq 'Deep check'
+Assert ($null -ne $deepItem -and $deepItem.ProgressText -match '1 of 3') "Deep check operation progress text was '$($deepItem.ProgressText)'."
+$opsWindow.FindName('CloseButton').RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+Assert (-not $opsWindow.IsVisible) 'Close button on the Operations window did not close it.'
+Assert ($null -eq $ui.Operations) 'Closing the Operations window should clear its tracked state.'
+& $module { $script:Ui.FixRuns.Remove('smoke-test-fix'); $script:Ui.DeepRuns.Remove('smoke-test-deep') }
+
 # Fix buttons are enabled from the row's access data, and greyed out where permission is missing.
 $provisioning = $rows | Where-Object { $_.Findings.Id -contains 'VmProvisioningFailed' } | Select-Object -First 1
 $redeploy = $provisioning.Findings.Remediations | Where-Object Id -eq 'RedeployVm'

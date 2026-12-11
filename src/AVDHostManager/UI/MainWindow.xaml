@@ -142,6 +142,7 @@
         <Button x:Name="ExportButton" Content="Export…" Padding="12,3" Margin="8,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
                 ToolTip="Save the hosts shown in the grid (with the current filter and search) as an HTML report or a CSV file for Excel"/>
         <Button x:Name="AuditButton" Content="Audit log" Padding="12,3" Margin="8,0,0,0" ToolTip="Open the folder with the audit log of every action"/>
+        <Button x:Name="OperationsButton" Content="Operations…" Padding="12,3" Margin="8,0,0,0" ToolTip="See every fix and deep check currently queued or running"/>
       </StackPanel>
     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
       <TextBlock x:Name="TotalText" FontWeight="SemiBold" Margin="0,0,18,0"/>

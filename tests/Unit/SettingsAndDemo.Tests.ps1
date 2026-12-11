@@ -78,3 +78,18 @@ Describe 'Get-AhmPortalUrl' {
         Get-AhmPortalUrl -VmResourceId '' -TenantId 'tenant-1' | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Format-AhmDuration' {
+    It 'shows seconds alone under a minute' {
+        Format-AhmDuration -Duration ([timespan]::FromSeconds(42)) | Should -Be '42s'
+    }
+
+    It 'shows minutes and seconds, zero-padded, at or past a minute' {
+        Format-AhmDuration -Duration ([timespan]::FromSeconds(90)) | Should -Be '1m 30s'
+        Format-AhmDuration -Duration ([timespan]::FromSeconds(605)) | Should -Be '10m 05s'
+    }
+
+    It 'floors rather than rounds' {
+        Format-AhmDuration -Duration ([timespan]::FromSeconds(89.9)) | Should -Be '1m 29s'
+    }
+}

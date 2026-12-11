@@ -13,6 +13,30 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-11 — Work laptop — **Persistent "Operations" window.** 241 tests + smoke test pass (238 →
+  241: three new `Format-AhmDuration` unit tests).
+  Third item from the same round of feedback as the two entries below it: "Operations have their
+  own persistent popup window showing progress or all currently running tasks" — the status bar only
+  ever shows whichever single job `Invoke-AhmBackground`'s queue is actively running, not every fix/
+  deep-check run that is queued or in progress (several can be, since round 3's `$ui.FixRuns`/
+  `$ui.DeepRuns` change).
+  New toolbar button "Operations…" opens a non-modal window (`src/AVDHostManager/UI/Operations.ps1`,
+  picked up automatically — it's in `UI/`, already in the module's loaded-folders list) listing every
+  run in `$ui.FixRuns`/`$ui.DeepRuns`: kind, what it is, per-run progress, elapsed time
+  (`Format-AhmDuration`, exported and unit-tested). It refreshes on its own `DispatcherTimer` (500ms)
+  while visible, same pattern as the existing "Find user" window — one window, not one per run, since
+  Azure calls still go out one at a time regardless of how many runs are tracked. Singleton: a second
+  click activates the existing window instead of opening another. `StartedAt`/`TotalHosts` added to
+  the `$ui.FixRuns[...]` hashtable in `Start-AhmFix` and `StartedAt` to `$ui.DeepRuns[...]` in
+  `Start-AhmDeepScan`, both needed for the window's "elapsed" column. Its timer is stopped both when
+  the window itself closes and from `Close-AhmMainWindow`, matching the existing
+  `AgentVersionCheckTimer`/`DelayedDeepTimers` cleanup pattern.
+  Smoke-tested by injecting two fake entries directly into `$ui.FixRuns`/`$ui.DeepRuns` (the real
+  per-test runs earlier in the smoke test have already completed and removed themselves by the time
+  this section runs), opening the window, and asserting the grid reflects both with the right
+  progress text, then closing it via its own Close button and asserting the tracked state clears.
+  **Not yet confirmed against the real tenant** — same caveat as the other two items in this round.
+
 - 2026-12-11 — Work laptop — **"Open in Azure portal" button; one of two stray smoke-test "True"/
   "False" lines tracked down and fixed.** 238 tests + smoke test pass.
   1. The detail pane's header now has an "Open in Azure portal" button next to the VM name, opening

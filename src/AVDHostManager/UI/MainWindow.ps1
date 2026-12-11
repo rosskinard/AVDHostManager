@@ -3,7 +3,7 @@
 
 $script:AhmControlNames = @(
     'AccountText', 'DeviceCodeCheck', 'SignInButton', 'TenantButton',
-    'HostPoolCombo', 'ShowPooledCheck', 'RefreshButton', 'AutoRefreshCheck', 'SearchBox', 'StateFilterCombo', 'FindUserButton', 'DeepCheckButton', 'FixButton', 'ExportButton', 'AgentUpdateButton', 'IntuneButton', 'AuditButton',
+    'HostPoolCombo', 'ShowPooledCheck', 'RefreshButton', 'AutoRefreshCheck', 'SearchBox', 'StateFilterCombo', 'FindUserButton', 'DeepCheckButton', 'FixButton', 'ExportButton', 'AgentUpdateButton', 'IntuneButton', 'AuditButton', 'OperationsButton',
     'TotalText', 'CriticalText', 'WarningText', 'OkText', 'SnapshotText',
     'HostGrid', 'DetailEmptyText', 'DetailContent', 'BusyBar', 'StatusText', 'ElapsedText',
     'FilterPopup', 'FilterTitleText', 'FilterClearButton', 'FilterApplyButton', 'FilterSelectAllCheck', 'FilterValueList',
@@ -39,6 +39,7 @@ function New-AhmMainWindow {
         DeepResults  = @{}
         Access       = $null
         Lookup       = $null
+        Operations   = $null
         PendingSelect = $null
         AgentUpdate  = $null
         AgentUpdatePool = $null
@@ -102,6 +103,7 @@ function New-AhmMainWindow {
     $ui.FixButton.Add_Click({ Start-AhmFixSelected })
     $ui.DeepCheckButton.Add_Click({ Start-AhmDeepCheckSelected })
     $ui.AuditButton.Add_Click({ Open-AhmAuditFolder })
+    $ui.OperationsButton.Add_Click({ Show-AhmOperationsWindow })
     $ui.OpenInPortalButton.Add_Click({ Open-AhmVmInPortal -Row $script:Ui.HostGrid.SelectedItem })
     $ui.FindUserButton.Add_Click({ Show-AhmUserLookupWindow })
     $ui.ExportButton.Add_Click({ Save-AhmReportInteractive })
@@ -213,6 +215,7 @@ function Close-AhmMainWindow {
     $ui.Closed = $true
     foreach ($delayed in @($ui.DelayedDeepTimers)) { $delayed.Stop() }
     $ui.DelayedDeepTimers.Clear()
+    if ($ui.Operations) { $ui.Operations.Timer.Stop() }
     $ui.JobTimer.Stop()
     $ui.RefreshTimer.Stop()
     if (-not $ui.Demo) {
@@ -809,12 +812,14 @@ function Start-AhmFix {
     # to finish, so more than one can be in flight (each with its own Results window) at once.
     $runId = [guid]::NewGuid().ToString()
     $ui.FixRuns[$runId] = @{
-        Batches  = $batches
-        Index    = 0
-        Results  = [System.Collections.Generic.List[object]]::new()
-        Options  = $options
-        HostPool = $pool
-        Stopped  = $null
+        Batches   = $batches
+        Index     = 0
+        Results   = [System.Collections.Generic.List[object]]::new()
+        Options   = $options
+        HostPool  = $pool
+        Stopped   = $null
+        StartedAt = [datetime]::UtcNow   # for the Operations window
+        TotalHosts = ($batches | ForEach-Object { @($_.Items).Count } | Measure-Object -Sum).Sum
     }
     Start-AhmNextFixBatch -RunId $runId
 }
@@ -1008,7 +1013,7 @@ function Start-AhmDeepScan {
     # fix) run without waiting for an earlier one to finish — see Start-AhmFix for the same change.
     $runId = [guid]::NewGuid().ToString()
     $progress = [hashtable]::Synchronized(@{ Total = $Rows.Count; Done = 0; Results = [System.Collections.Concurrent.ConcurrentQueue[object]]::new() })
-    $ui.DeepRuns[$runId] = @{ Progress = $progress; Quiet = [bool]$Quiet; LastApply = [datetime]::MinValue }
+    $ui.DeepRuns[$runId] = @{ Progress = $progress; Quiet = [bool]$Quiet; LastApply = [datetime]::MinValue; StartedAt = [datetime]::UtcNow }
     # -Tag $runId, not .GetNewClosure() — see the matching comment in Start-AhmNextFixBatch.
     Invoke-AhmBackground -Kind 'DeepScan' -Tag $runId -Status "Deep check of $($Rows.Count) host(s): starting…" -Parameters @{
         Rows          = $Rows
