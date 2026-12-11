@@ -247,11 +247,15 @@ function Invoke-AhmBackground {
         [string] $Status = 'Working…',
         [scriptblock] $OnComplete,
         [scriptblock] $OnWarning,
-        [scriptblock] $OnTick
+        [scriptblock] $OnTick,
+        # Passed back as OnTick/OnComplete's own last argument (see Update-AhmBackgroundJob) — a run
+        # id for callers that need to know which of several concurrent runs this job belongs to,
+        # without the handler scriptblock needing to capture anything from its defining function.
+        $Tag
     )
     $script:Ui.Queue.Enqueue(@{
             Kind = $Kind; ScriptBlock = $ScriptBlock; Parameters = $Parameters; Status = $Status
-            OnComplete = $OnComplete; OnWarning = $OnWarning; OnTick = $OnTick
+            OnComplete = $OnComplete; OnWarning = $OnWarning; OnTick = $OnTick; Tag = $Tag
         })
     Start-AhmNextJob
 }
@@ -297,7 +301,7 @@ function Update-AhmBackgroundJob {
         $job.WarningsSeen++
         if ($job.OnWarning) { & $job.OnWarning $message }
     }
-    if ($job.OnTick) { try { & $job.OnTick } catch { } }
+    if ($job.OnTick) { try { & $job.OnTick $job.Tag } catch { } }
     $seconds = [int][math]::Floor(([datetime]::UtcNow - $job.StartedAt).TotalSeconds)
     $ui.ElapsedText.Text = if ($seconds -ge 60) { "{0}m {1:D2}s" -f [int][math]::Floor($seconds / 60), ($seconds % 60) } else { "${seconds}s" }
     if (-not $job.Handle.IsCompleted) { return }
@@ -315,7 +319,7 @@ function Update-AhmBackgroundJob {
     Set-AhmBusy -Busy $false
 
     if ($job.OnComplete) {
-        try { & $job.OnComplete $output $failure $errors }
+        try { & $job.OnComplete $output $failure $errors $job.Tag }
         catch { Show-AhmError "Something went wrong while showing the result: $($_.Exception.Message)" }
     }
     Start-AhmNextJob
@@ -813,12 +817,17 @@ function Start-AhmNextFixBatch {
     $run.Progress = $progress
     $verb = if ($run.Options.DryRun) { 'Dry run of' } else { 'Running' }
     $run.StatusPrefix = "$verb $($batch.Name)$waveText"
-    # .GetNewClosure(): OnTick/OnComplete run later, outside this function's own call, so $RunId must
-    # be captured as a value now rather than looked up as a local variable that would otherwise no
-    # longer be in scope by the time they run (plain scriptblocks in PowerShell resolve variables
-    # dynamically at the call site, not at the point they were written — same reason the rest of this
-    # file's deferred handlers read everything through $script:Ui instead).
-    Invoke-AhmBackground -Kind 'Fix' -Status "$($run.StatusPrefix): starting…" -Parameters @{
+    # -Tag $RunId, read back as OnTick/OnComplete's own last argument (Update-AhmBackgroundJob passes
+    # $job.Tag to them): these run later, outside this function's own call, so $RunId has to arrive as
+    # an actual argument, not a variable the scriptblock closes over. The previous version of this used
+    # .GetNewClosure() to capture $RunId instead; a real fix run hit "Start-AhmNextFixBatch is not
+    # recognized" from inside that OnComplete closure — repeated isolated tests of .GetNewClosure()
+    # against a module-private function, including through a background runspace and a real
+    # DispatcherTimer tick, never reproduced it, so the exact mechanism is unconfirmed, but this path
+    # is completely untested by Invoke-Tests.ps1 (demo-mode fixes never reach Invoke-AhmBackground at
+    # all) and the error is squarely in the closure's own territory. Passing the job's own Tag needs no
+    # closure semantics to reason about, so it sidesteps the question rather than resolving it.
+    Invoke-AhmBackground -Kind 'Fix' -Tag $RunId -Status "$($run.StatusPrefix): starting…" -Parameters @{
         Items         = $batch.Items
         RemediationId = $batch.RemediationId
         HostPool      = $run.HostPool
@@ -838,10 +847,11 @@ function Start-AhmNextFixBatch {
         if ($Credential) { $params.Credential = $Credential }
         Invoke-AhmRemediationBatch @params
     } -OnTick {
+        param($RunId)
         $run = $script:Ui.FixRuns[$RunId]
         if ($run -and $run.Progress) { $script:Ui.StatusText.Text = "$($run.StatusPrefix): $($run.Progress.Done) of $($run.Progress.Total) hosts done…" }
-    }.GetNewClosure() -OnComplete {
-        param($output, $failure, $errors)
+    } -OnComplete {
+        param($output, $failure, $errors, $RunId)
         $ui = $script:Ui
         $run = $ui.FixRuns[$RunId]
         if (-not $run) { return }
@@ -879,7 +889,7 @@ function Start-AhmNextFixBatch {
             }
         }
         Start-AhmNextFixBatch -RunId $RunId
-    }.GetNewClosure()
+    }
 }
 
 function Complete-AhmFixRun {
@@ -970,7 +980,8 @@ function Start-AhmDeepScan {
     $runId = [guid]::NewGuid().ToString()
     $progress = [hashtable]::Synchronized(@{ Total = $Rows.Count; Done = 0; Results = [System.Collections.Concurrent.ConcurrentQueue[object]]::new() })
     $ui.DeepRuns[$runId] = @{ Progress = $progress; Quiet = [bool]$Quiet; LastApply = [datetime]::MinValue }
-    Invoke-AhmBackground -Kind 'DeepScan' -Status "Deep check of $($Rows.Count) host(s): starting…" -Parameters @{
+    # -Tag $runId, not .GetNewClosure() — see the matching comment in Start-AhmNextFixBatch.
+    Invoke-AhmBackground -Kind 'DeepScan' -Tag $runId -Status "Deep check of $($Rows.Count) host(s): starting…" -Parameters @{
         Rows          = $Rows
         HostPool      = $pool
         Settings      = $ui.Settings
@@ -980,6 +991,7 @@ function Start-AhmDeepScan {
         param($Rows, $HostPool, [hashtable]$Settings, [int]$ThrottleLimit, [hashtable]$Progress)
         Invoke-AhmDeepScan -Rows $Rows -HostPool $HostPool -Settings $Settings -ThrottleLimit $ThrottleLimit -Progress $Progress
     } -OnTick {
+        param($RunId)
         $run = $script:Ui.DeepRuns[$RunId]
         if (-not $run) { return }
         $script:Ui.StatusText.Text = "Deep check: $($run.Progress.Done) of $($run.Progress.Total) hosts done…"
@@ -992,8 +1004,8 @@ function Start-AhmDeepScan {
             $null = Merge-AhmDeepResult -Map $script:Ui.DeepResults -Results $batch.ToArray()
             Update-AhmDeepRows
         }
-    }.GetNewClosure() -OnComplete {
-        param($output, $failure, $errors)
+    } -OnComplete {
+        param($output, $failure, $errors, $RunId)
         $ui = $script:Ui
         $run = $ui.DeepRuns[$RunId]
         $ui.DeepRuns.Remove($RunId)
@@ -1010,7 +1022,7 @@ function Start-AhmDeepScan {
         if ($noPermission -and $run -and -not $run.Quiet) {
             Show-AhmError "You are not allowed to run the deep check on $($noPermission.Count) host(s). It needs Microsoft.Compute/virtualMachines/runCommand/action on the VMs."
         }
-    }.GetNewClosure()
+    }
 }
 
 # --- Demo mode ------------------------------------------------------------------------------------

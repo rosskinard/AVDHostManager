@@ -13,6 +13,46 @@ Keep the **Current state** section up to date at the end of every working sessio
 
 ## Current state
 
+- 2026-12-11 — Work laptop — **Bug: every real fix failed with "Start-AhmNextFixBatch is not
+  recognized."** Reported from a real run (screenshot of the error dialog); 235 tests pass.
+  The concurrency change two rounds ago (`$ui.FixRuns`/`$ui.DeepRuns`, round 3) used
+  `.GetNewClosure()` so each run's `OnTick`/`OnComplete` scriptblock would carry its own `$RunId`.
+  That closure's `OnComplete` calls `Start-AhmNextFixBatch` (a private, non-exported function) to
+  continue to the next batch — and that specific call is what failed to resolve. **I could not
+  reproduce this in isolation** despite about ten attempts, each adding more fidelity: a plain
+  closure capturing a free variable and calling a private function, the same through a typed
+  `[scriptblock]` parameter, through a real `DispatcherTimer` tick, after a real background runspace
+  was created and disposed, recursively, and chained inline exactly as the real code does
+  (`-OnComplete { ... }.GetNewClosure()`) — every one of them resolved the private function
+  correctly. So the exact mechanism is unconfirmed; what is confirmed is that this whole path
+  (`Invoke-AhmBackground`'s queue → a real background runspace → `Update-AhmBackgroundJob`'s
+  `OnComplete`) is completely untested by `Invoke-Tests.ps1`, since demo-mode fixes call
+  `Start-AhmNextFixBatch` directly and never reach `Invoke-AhmBackground` at all — and the error is
+  squarely inside that untested closure.
+  **Fix:** removed `.GetNewClosure()` from both `Start-AhmNextFixBatch` and `Start-AhmDeepScan`.
+  `Invoke-AhmBackground` now takes a `-Tag` (anything — here, the run id), stored on the job;
+  `Update-AhmBackgroundJob` passes `$job.Tag` as `OnTick`'s own argument and as `OnComplete`'s 4th
+  argument. Each handler now reads `$RunId` from its own `param()` instead of closing over a
+  variable from the function that created it. This sidesteps the question rather than answering it,
+  but needs no closure semantics to reason about, which the rest of this file already avoids for
+  the same reason.
+  **I also tried to add a real (non-demo) integration test** — a second, non-demo `$ui`, a second
+  background runspace with `Invoke-AhmRemediationBatch` overridden so no live Azure call is needed,
+  driving the actual `Start-AhmNextFixBatch` → `Invoke-AhmBackground` → `Update-AhmBackgroundJob`
+  path end to end. It hung indefinitely — logging showed it got past starting the real job
+  (`Current=True`) and then never completed even one `Update-AhmBackgroundJob` tick, which smells
+  like the *override* not actually taking effect in that runspace (the real, module-exported
+  `Invoke-AhmRemediationBatch` winning over the one added to `InitialSessionState.Commands`, so the
+  fake never returns) rather than anything about the fix itself. Given the time already spent, I
+  removed that attempt rather than land a test that hangs; the `Invoke-AhmBackground` → real
+  background runspace → `OnComplete` path remains genuinely untested by anything in
+  `Invoke-Tests.ps1`.
+  **Next on the work laptop — this is the one to actually confirm, not just build:** run a real fix
+  (dry run first, then for real on the test pool with approval) and confirm it completes without
+  this error. If it still happens, the fix didn't address the real cause and this needs to be looked
+  at completely differently — report the exact text again, and whether it's still always every task
+  or only some.
+
 - 2026-12-09 — Mac — **Review findings 9 and 6 fixed.** 235 mocked tests + smoke test pass; nothing
   run against real Azure.
   1. (9) The 30 s post-fix re-check timers are kept in `$ui.DelayedDeepTimers`; `Close-AhmMainWindow`
